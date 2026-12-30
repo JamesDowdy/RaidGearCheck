@@ -209,6 +209,11 @@ events:SetScript("OnEvent", function(_, event, arg1)
         ns.db.minimapAngle = ns.db.minimapAngle or 200
         ns.db.minItemLevel = ns.db.minItemLevel or 0
         if ns.db.extraEnchants == nil then ns.db.extraEnchants = false end
+        ns.db.window = ns.db.window or { x = 0, y = 0, scale = 1 }
+        ns.db.roles = ns.db.roles or {}  -- roles you set yourself, by GUID
+        ns.db.sorts = ns.db.sorts or {}
+        local attendance = ns.db.sorts.attendance
+        if attendance and attendance.key:find("^raid%d") then ns.db.sorts.attendance = nil end -- those columns move on
         local oldest = time() - KEEP_DAYS * 86400
         for guid, result in pairs(ns.db.results) do
             if result.time < oldest then ns.db.results[guid] = nil end

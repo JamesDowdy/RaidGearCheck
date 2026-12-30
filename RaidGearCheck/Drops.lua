@@ -10,13 +10,13 @@ local SAME_DROP = 600        -- seconds in which the same item seen again is the
 local LOAD_TRIES, LOAD_WAIT = 6, 0.5
 local TOP, ROW_HEIGHT = 32, 27
 local COLUMNS = { -- x offset, width, title
-    item = { 42, 260, "Item" }, player = { 320, 120, "Best for" }, gain = { 446, 100, "Gain" }, others = { 560, 300, "Also an upgrade for" },
+    item = { 42, 260, "Item" }, player = { 340, 100, "Best for" }, gain = { 446, 100, "Gain" }, others = { 560, 300, "Also an upgrade for" },
 }
 
 local drops = {}             -- newest first: { link, name, quality, time }
 local rows = {}
 local panel, emptyText
-local sort = ui.Sorter({
+local sort = ui.Sorter("loot", {
     item = function(line) return line.drop.name:lower() end,
     player = function(line) return line.found[1] and line.found[1].member.name:lower() end,
     gain = function(line) return line.found[1] and line.found[1].gain end,
@@ -60,6 +60,7 @@ local function GetRow(index)
         row[column] = ui.Text(row, 14, COLOR.text, place[2])
         row[column]:SetPoint("LEFT", place[1], 0)
     end
+    row.class = ui.ClassIcon(row, 18, 316)
     row.gain:SetFont(ui.NUMBER_FONT, 12, "")
     row.others:SetTextColor(COLOR.dim[1], COLOR.dim[2], COLOR.dim[3])
     row:SetScript("OnEnter", ShowRowTooltip)
@@ -88,6 +89,7 @@ function ns.RefreshLoot()
 
         local best = found[1]
         local class = best and ui.ClassColor(best.member.class) or COLOR.dim
+        ui.SetClass(row.class, best and best.member.class)
         row.player:SetText(best and best.member.name or unscanned > 0 and "Nobody so far" or "No upgrade")
         row.player:SetTextColor(class[1], class[2], class[3])
         row.gain:SetText(best and "+" .. best.gain or unscanned > 0 and unscanned .. " not scanned" or "")

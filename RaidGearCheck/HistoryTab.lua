@@ -11,9 +11,9 @@ local TOOLTIP_WINS = 12
 local LIST_COLUMNS = { -- x offset, width, title
     date = { 12, 52, "Date" }, name = { 68, 122, "Raid" }, week = { 196, 90, "Week" }, items = { 286, 34, "Items" },
 }
-local RAID_COLUMNS = { a = { 40, 230, "Item" }, b = { 280, 110, "Won by" }, c = { 396, 126, "From" } }
+local RAID_COLUMNS = { a = { 40, 230, "Item" }, b = { 300, 92, "Won by" }, c = { 396, 126, "From" } }
 local TOTAL_COLUMNS = {
-    a = { 14, 140, "Player" }, b = { 160, 76, "This week" }, c = { 242, 76, "Last week" }, d = { 324, 76, "Past year" },
+    a = { 36, 118, "Player" }, b = { 160, 76, "This week" }, c = { 242, 76, "Last week" }, d = { 324, 76, "Past year" },
     e = { 406, 46, "Raids" }, f = { 458, 66, "Last win" },
 }
 
@@ -22,17 +22,17 @@ local selected               -- a raid, TOTALS, or nil for the latest raid
 local list, detail           -- the two panels with their rows and scroll areas
 
 local function ByStart(raid) return raid.start end
-local listSort = ui.Sorter({
+local listSort = ui.Sorter("raids", {
     date = ByStart, week = ByStart,
     name = function(raid) return raid.name:lower() end,
     items = function(raid) return #raid.loot end,
 })
-local raidSort = ui.Sorter({
+local raidSort = ui.Sorter("raid", {
     a = function(entry) return entry.name:lower() end,
     b = function(entry) return entry.winner:lower() end,
     c = function(entry) return entry.boss and entry.boss:lower() end,
 })
-local totalSort = ui.Sorter({
+local totalSort = ui.Sorter("totals", {
     a = function(player) return player.name:lower() end,
     b = function(player) return player.thisWeek end,
     c = function(player) return player.lastWeek end,
@@ -123,6 +123,7 @@ local function DetailRow(index)
     row.icon:SetPoint("LEFT", 13, 0)
     row.icon:SetSize(18, 18)
     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    row.winnerClass, row.playerClass = ui.ClassIcon(row, 18, 276), ui.ClassIcon(row, 18, 12)
     row.raid, row.totals = {}, {} -- one set of texts for each view
     for column, place in pairs(RAID_COLUMNS) do
         row.raid[column] = ui.Text(row, 13, COLOR.text, place[2])
@@ -182,6 +183,8 @@ local function RefreshRaid(raid)
         local row, color = DetailRow(i), ui.QualityColor(entry.quality)
         ShowView(row, true)
         row.link, row.player = entry.link, nil
+        ui.SetClass(row.winnerClass, entry.class)
+        ui.SetClass(row.playerClass, nil)
         row.border:SetColorTexture(color[1], color[2], color[3], 1)
         row.icon:SetTexture(ui.GetIcon and ui.GetIcon(entry.link) or 134400) -- 134400: question mark
         SetText(row.raid.a, entry.name, color)
@@ -200,6 +203,8 @@ local function RefreshTotals(raids)
         ShowView(row, false)
         texts, items = row.totals, items + player.year
         row.link, row.player = nil, player
+        ui.SetClass(row.winnerClass, nil)
+        ui.SetClass(row.playerClass, player.class)
         SetText(texts.a, player.name, ui.ClassColor(player.class))
         for column, count in pairs({ b = player.thisWeek, c = player.lastWeek, d = player.year }) do
             SetText(texts[column], count, count > 0 and COLOR.green or COLOR.dim)

@@ -8,7 +8,7 @@ local GRID_LEFT, CELL_WIDTH = 344, 42
 local MARK = 14
 local GOOD, FAIR = 75, 50    -- attendance percentages for green and amber
 local COLUMNS = { -- x offset, width, title
-    name = { 14, 130, "Player" }, percent = { 150, 50, "Rate" }, raids = { 206, 62, "Raids" }, last = { 274, 60, "Last seen" },
+    name = { 36, 108, "Player" }, percent = { 150, 50, "Rate" }, raids = { 206, 62, "Raids" }, last = { 274, 60, "Last seen" },
 }
 
 local panel, content, SetContentHeight, emptyText
@@ -25,7 +25,7 @@ for i = 1, SHOWN_RAIDS do -- a raid's column: those who were there first
         return raid and raid.players[player.name] and 1 or 0
     end
 end
-local sort = ui.Sorter(values)
+local sort = ui.Sorter("attendance", values)
 
 local function ShowRaidTooltip(header)
     local raid, present = header.raid, 0
@@ -51,6 +51,7 @@ local function GetRow(index)
         row[column]:SetPoint("LEFT", place[1], 0)
         if column ~= "name" then row[column]:SetFont(ui.NUMBER_FONT, 12, "") end
     end
+    row.class = ui.ClassIcon(row, 18, 12)
     row.marks = {}
     for i = 1, SHOWN_RAIDS do
         local mark = ui.Paint(row, "ARTWORK", COLOR.green)
@@ -80,6 +81,7 @@ function ns.RefreshAttendance()
         local percent = math.floor(player.raids * 100 / total + 0.5)
         local class = ui.ClassColor(player.class)
         local rate = percent >= GOOD and COLOR.green or percent >= FAIR and COLOR.amber or COLOR.red
+        ui.SetClass(row.class, player.class)
         row.name:SetText(player.name)
         row.name:SetTextColor(class[1], class[2], class[3])
         row.percent:SetText(percent .. "%")

@@ -1,5 +1,5 @@
 -- The window and slash commands. Gear tab: group on the left, the selected player's gear on the right.
--- Loot tab: see Drops.lua. History and Attendance tabs: see HistoryTab.lua, AttendanceTab.lua.
+-- Loot tab: see Drops.lua. History and Attendance tabs: see HistoryTab.lua, AttendanceTab.lua. Options: see OptionsTab.lua.
 local _, ns = ...
 
 local WIDTH, HEIGHT, HEADER = 948, 688, 164
@@ -9,7 +9,9 @@ local LIST_WIDTH, GEAR_WIDTH = 476, 388
 local ROW_HEIGHT, GEAR_ROW_HEIGHT = 26, 20
 local TAB_WIDTH = 90
 local CORNER = 64            -- size of the knotwork corners
-local LIST_VIEW = PANEL_HEIGHT - 34 -- visible height of the list, below its column titles
+local FILTERS = 30           -- height of the filter bar above the group list
+local LIST_VIEW = PANEL_HEIGHT - FILTERS - 34 -- visible height of the list, below its column titles
+local MIN_SCALE, MAX_SCALE = 0.6, 1.5
 -- Bundled fonts, both under the SIL Open Font License (see Media\\Fonts).
 local FONT = "Interface\\AddOns\\RaidGearCheck\\Media\\Fonts\\Marcellus-Regular.ttf"
 local TITLE_FONT = "Interface\\AddOns\\RaidGearCheck\\Media\\Fonts\\MacondoSwashCaps-Regular.ttf"
@@ -17,7 +19,7 @@ local NUMBER_FONT = "Fonts\\FRIZQT__.TTF" -- the game's own: the bundled font's 
 local MEDIA = "Interface\\AddOns\\RaidGearCheck\\Media\\"
 
 local COLUMNS = { -- x offset, width
-    name = { 14, 114 }, score = { 134, 52 }, level = { 196, 40 }, enchants = { 244, 74 }, need = { 324, 58 }, status = { 390, 82 },
+    name = { 32, 98 }, score = { 134, 52 }, level = { 196, 40 }, enchants = { 244, 74 }, need = { 324, 58 }, status = { 390, 82 },
 }
 -- A two-color woodcut print: ivory paper and green ink. Panels are solid ink with ivory text.
 local COLOR = {
@@ -32,11 +34,25 @@ local STATUS = {
 }
 local NEED = { high = { "High", COLOR.red }, medium = { "Medium", COLOR.amber }, low = { "Low", COLOR.green } }
 
-local window, content, SetListHeight, summary, needLine, needBar
-local gearTitle, gearScore, gearStats, gearUpgrades, gearAccent
+-- Where each class is in the game's own picture of class icons: left, right, top, bottom.
+local CLASS_ICONS = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
+local CLASS_COORDS = {
+    WARRIOR = { 0, 0.25, 0, 0.25 }, MAGE = { 0.25, 0.496, 0, 0.25 }, ROGUE = { 0.496, 0.742, 0, 0.25 }, DRUID = { 0.742, 0.988, 0, 0.25 },
+    HUNTER = { 0, 0.25, 0.25, 0.5 }, SHAMAN = { 0.25, 0.496, 0.25, 0.5 }, PRIEST = { 0.496, 0.742, 0.25, 0.5 },
+    WARLOCK = { 0.742, 0.988, 0.25, 0.5 }, PALADIN = { 0, 0.25, 0.5, 0.75 },
+}
+local CLASS_ORDER = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
+local ROLES = { "TANK", "HEALER", "DAMAGER" }
+local ROLE_NAMES = { TANK = "Tank", HEALER = "Healer", DAMAGER = "Damage" }
+local ONLY_DAMAGE = { HUNTER = true, ROGUE = true, MAGE = true, WARLOCK = true }
+
+local window, content, SetListHeight, summary, emptyText, needLine, needBar
+local gearClass, gearRole, gearTitle, gearScore, gearStats, gearUpgrades, gearAccent
 local rows, gearRows = {}, {}
 local tabs, panels = {}, {}         -- tab buttons by key; the panels each tab shows
-local currentTab = "gear"
+local currentTab, lastTab = "gear", "gear" -- lastTab: the one to go back to from the options
+local classFilter, roleFilter = {}, {}      -- sets of what to show; empty shows everyone
+local filterButtons = {}
 local selected -- GUID of the player whose gear is shown
 
 local GetIcon = C_Item and C_Item.GetItemIconByID
@@ -120,6 +136,28 @@ local function ClassColor(class)
     return COLOR.text
 end
 
+-- A class icon at the left of a row. SetClass picks the class, or hides it when the class is not known.
+local function ClassIcon(parent, size, x)
+    local icon = parent:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(size, size)
+    icon:SetPoint("LEFT", x, 0)
+    icon:SetTexture(CLASS_ICONS)
+    return icon
+end
+
+local function SetClass(icon, class)
+    local place = CLASS_COORDS[class or ""]
+    icon:SetShown(place ~= nil)
+    if place then icon:SetTexCoord(place[1], place[2], place[3], place[4]) end
+end
+
+-- What a member plays: your own choice, else the role set in the group, else damage for classes that do nothing else.
+local function RoleOf(member)
+    local role = ns.db.roles[member.guid] or UnitGroupRolesAssigned and ns.Plain(UnitGroupRolesAssigned(member.unit))
+    if ROLE_NAMES[role or ""] then return role end
+    return ONLY_DAMAGE[member.class or ""] and "DAMAGER" or nil
+end
+
 local function QualityColor(quality)
     local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
     if not (color and color.r) then return COLOR.text end
@@ -185,11 +223,17 @@ end
 
 -- Click-to-sort column titles. values[key](item) gives what a column sorts by: numbers go highest first,
 -- text A to Z, and nil always last. A second click turns the order around, a third brings back the list's own.
-local function Sorter(values)
+-- The choice is remembered in ns.db.sorts[id].
+local function Sorter(id, values)
     local sort, titles = {}, {}
-    local key, reversed = nil, false
+
+    local function Choice()
+        local saved = ns.db.sorts[id]
+        if saved then return saved.key, saved.reversed end
+    end
 
     local function Mark()
+        local key, reversed = Choice()
         for name, title in pairs(titles) do
             local active = name == key
             SetColor(title.text, active and COLOR.text or COLOR.dim)
@@ -218,14 +262,12 @@ local function Sorter(values)
             title.arrow[i]:Hide()
         end
         title:SetScript("OnClick", function()
+            local key, reversed = Choice()
             if key ~= name then
-                key, reversed = name, false
-            elseif not reversed then
-                reversed = true
+                ns.db.sorts[id] = { key = name, reversed = false }
             else
-                key, reversed = nil, false
+                ns.db.sorts[id] = not reversed and { key = name, reversed = true } or nil
             end
-            Mark()
             ns.OnChanged()
         end)
         titles[name] = title
@@ -234,6 +276,8 @@ local function Sorter(values)
 
     -- A sorted copy; equal items stay in the order they came in.
     function sort:Apply(list)
+        Mark()
+        local key, reversed = Choice()
         local value = key and values[key]
         if not value then return list end
         local order, sorted = {}, {}
@@ -253,36 +297,96 @@ end
 
 -- For the other tabs.
 ns.ui = {
-    Paint = Paint, Fill = Fill, InkPanel = InkPanel, Text = Text, ClassColor = ClassColor, QualityColor = QualityColor,
+    Paint = Paint, Fill = Fill, InkPanel = InkPanel, Text = Text, ClassColor = ClassColor, ClassIcon = ClassIcon, SetClass = SetClass, QualityColor = QualityColor,
     GetIcon = GetIcon, COLOR = COLOR, NUMBER_FONT = NUMBER_FONT, TITLE_FONT = TITLE_FONT,
     ScrollArea = ScrollArea, Sorter = Sorter, PANEL_TOP = PANEL_TOP, PANEL_HEIGHT = PANEL_HEIGHT,
     PANEL_WIDTH = WIDTH - 2 * SIDE, SIDE = SIDE,
 }
 
--- A checkbox in the bottom row that switches ns.db[key].
-local function Checkbox(label, width, x, key)
-    local button = CreateFrame("Button", nil, window)
-    button:SetSize(width, 26)
-    button:SetPoint("BOTTOMLEFT", x, FOOT)
-    local box = Paint(button, "BORDER", COLOR.ink)
-    box:SetPoint("LEFT", 0, 0)
-    box:SetSize(16, 16)
-    local inside = Paint(button, "ARTWORK", COLOR.paper)
-    inside:SetPoint("LEFT", 1, 0)
-    inside:SetSize(14, 14)
-    local mark = Paint(button, "OVERLAY", COLOR.ink)
-    mark:SetPoint("LEFT", 3, 0)
-    mark:SetSize(10, 10)
-    mark:SetShown(ns.db[key])
-    local text = Text(button, 14, COLOR.ink)
-    text:SetPoint("LEFT", 24, 0)
-    text:SetText(label)
-    button:SetScript("OnClick", function()
-        ns.db[key] = not ns.db[key]
-        mark:SetShown(ns.db[key])
-        ns.UpdateScanning()
+---------------------------------------------------------------- size and position
+
+-- ns.db.window: x and y from the middle of the screen, and the scale. The game keeps no position of its own for it.
+local function PlaceWindow()
+    local place = ns.db.window
+    local fits = math.min(UIParent:GetWidth() / WIDTH, UIParent:GetHeight() / HEIGHT) -- never bigger than the screen
+    local scale = math.min(math.max(place.scale, MIN_SCALE), MAX_SCALE, fits)
+    window:SetScale(scale)
+    window:ClearAllPoints()
+    window:SetPoint("CENTER", place.x / scale, place.y / scale)
+end
+
+local function SavePosition()
+    local scale = window:GetScale()
+    local x, y = window:GetCenter()
+    local middleX, middleY = UIParent:GetCenter()
+    ns.db.window.x, ns.db.window.y = x * scale - middleX, y * scale - middleY
+end
+
+function ns.WindowScale() return window:GetScale() end
+
+function ns.SetWindowScale(scale)
+    ns.db.window.scale = math.min(math.max(scale, MIN_SCALE), MAX_SCALE)
+    PlaceWindow()
+    ns.db.window.scale = window:GetScale()
+    ns.OnChanged()
+end
+
+function ns.ResetWindow()
+    ns.db.window = { x = 0, y = 0, scale = 1 }
+    if window then PlaceWindow() end
+    ns.OnChanged()
+end
+
+-- The handle in the bottom right corner: the top left corner stays where it is while you drag.
+local function CreateGrip(parent)
+    local grip = CreateFrame("Button", nil, parent)
+    grip:SetSize(20, 20)
+    grip:SetPoint("BOTTOMRIGHT", -3, 3)
+    Fill(grip, COLOR.paper)
+    Outline(grip, COLOR.ink)
+    Paint(grip, "HIGHLIGHT", COLOR.ink, 0.25):SetAllPoints()
+    for column = 1, 3 do
+        for row = 1, column do
+            local dot = Paint(grip, "ARTWORK", COLOR.ink)
+            dot:SetSize(3, 3)
+            dot:SetPoint("BOTTOMRIGHT", -(4 + (3 - column) * 5), 4 + (row - 1) * 5)
+        end
+    end
+    local left, top, start, startScale
+    local function Reach() -- how far the cursor is from the top left corner, as a scale
+        local x, y = GetCursorPosition()
+        local screen = UIParent:GetEffectiveScale()
+        return ((x / screen - left) / WIDTH + (top - y / screen) / HEIGHT) / 2
+    end
+    local function Follow()
+        local place = ns.db.window
+        place.scale = math.min(math.max(startScale + Reach() - start, MIN_SCALE), MAX_SCALE)
+        window:SetScale(place.scale)
+        local middleX, middleY = UIParent:GetCenter()
+        place.x, place.y = left + WIDTH * place.scale / 2 - middleX, top - HEIGHT * place.scale / 2 - middleY
+        PlaceWindow()
+    end
+    local function Stop()
+        if not start then return end
+        start = nil
+        grip:SetScript("OnUpdate", nil)
+        ns.db.window.scale = window:GetScale()
         ns.OnChanged()
+    end
+    grip:SetScript("OnMouseDown", function()
+        startScale = window:GetScale()
+        left, top = window:GetLeft() * startScale, window:GetTop() * startScale
+        start = Reach()
+        grip:SetScript("OnUpdate", Follow)
     end)
+    grip:SetScript("OnMouseUp", Stop)
+    grip:SetScript("OnHide", Stop)
+    grip:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(grip, "ANCHOR_TOP")
+        GameTooltip:AddLine("Drag to resize the window", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    grip:SetScript("OnLeave", HideTooltip)
 end
 
 ---------------------------------------------------------------- gear panel (right)
@@ -295,6 +399,15 @@ local function ShowItemTooltip(row)
     GameTooltip:Show()
 end
 
+local Refresh
+
+-- Steps through tank, healer, damage and back to automatic.
+local function NextRole(button)
+    local role = ns.db.roles[button.member.guid]
+    ns.db.roles[button.member.guid] = not role and "TANK" or role == "TANK" and "HEALER" or role == "HEALER" and "DAMAGER" or nil
+    Refresh()
+end
+
 local function CreateGearPanel()
     local panel = CreateFrame("Frame", nil, window)
     panel:SetSize(GEAR_WIDTH, PANEL_HEIGHT)
@@ -304,13 +417,30 @@ local function CreateGearPanel()
     gearAccent:SetPoint("TOPLEFT", 0, 0)
     gearAccent:SetSize(GEAR_WIDTH, 2)
 
-    gearTitle = Text(panel, 22, COLOR.text, 260)
+    gearClass = ClassIcon(panel, 22, 0)
+    gearClass:ClearAllPoints()
+    gearClass:SetPoint("TOPLEFT", 12, -9)
+    gearTitle = Text(panel, 22, COLOR.text, 230)
     gearTitle:SetFont(TITLE_FONT, 22, "")
-    gearTitle:SetPoint("TOPLEFT", 12, -8)
+    gearRole = CreateFrame("Button", nil, panel)
+    gearRole:SetSize(104, 18)
+    gearRole:SetPoint("TOPRIGHT", -8, -32)
+    Paint(gearRole, "HIGHLIGHT", COLOR.accent, 0.15):SetAllPoints()
+    gearRole.text = Text(gearRole, 12, COLOR.dim)
+    gearRole.text:SetPoint("RIGHT", -4, 0)
+    gearRole:SetScript("OnClick", NextRole)
+    gearRole:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Role, for the filters above the list", 1, 1, 1)
+        GameTooltip:AddLine(ns.db.roles[self.member.guid] and "Set by you. Click to change."
+            or "Found automatically. Click to change.", 0.7, 0.8, 0.7)
+        GameTooltip:Show()
+    end)
+    gearRole:SetScript("OnLeave", HideTooltip)
     gearScore = Text(panel, 22, COLOR.text)
     gearScore:SetFont(NUMBER_FONT, 20, "")
     gearScore:SetPoint("TOPRIGHT", -12, -9)
-    gearStats = Text(panel, 12, COLOR.dim, GEAR_WIDTH - 24)
+    gearStats = Text(panel, 12, COLOR.dim, GEAR_WIDTH - 130)
     gearStats:SetFont(NUMBER_FONT, 11, "")
     gearStats:SetPoint("TOPLEFT", 12, -35)
     gearUpgrades = Text(panel, 13, COLOR.amber, GEAR_WIDTH - 24)
@@ -350,6 +480,14 @@ local function RefreshGear(entry)
     for _, row in pairs(gearRows) do row:SetShown(entry ~= nil and entry.verdict ~= nil) end
     local verdict = entry and entry.verdict
     gearTitle:SetText(entry and entry.member.name or "No player selected")
+    SetClass(gearClass, entry and entry.member.class)
+    gearTitle:ClearAllPoints()
+    gearTitle:SetPoint("TOPLEFT", gearClass:IsShown() and 41 or 12, -8)
+    gearRole:SetShown(entry ~= nil)
+    if entry then
+        gearRole.member = entry.member
+        gearRole.text:SetText("Role: " .. (ROLE_NAMES[RoleOf(entry.member) or ""] or "not set"))
+    end
     local class = ClassColor(entry and entry.member.class)
     SetColor(gearTitle, class)
     gearAccent:SetColorTexture(class[1], class[2], class[3], 1)
@@ -390,9 +528,80 @@ end
 
 ---------------------------------------------------------------- group list (left)
 
-local Refresh
+local function Matches(entry)
+    local member = entry.member
+    return (not next(classFilter) or classFilter[member.class or ""]) and (not next(roleFilter) or roleFilter[RoleOf(member) or ""])
+end
 
-local listSort = Sorter({
+local function Filtered(list)
+    local shown = {}
+    for _, entry in ipairs(list) do
+        if Matches(entry) then shown[#shown + 1] = entry end
+    end
+    return shown
+end
+
+-- One button of the filter bar. set and key: what it switches; without them it clears every filter.
+local function FilterButton(panel, x, width, set, key, name)
+    local button = CreateFrame("Button", nil, panel)
+    button:SetSize(width, 22)
+    button:SetPoint("TOPLEFT", x, -6)
+    button.on = Paint(button, "BACKGROUND", COLOR.accent)
+    button.on:SetAllPoints()
+    button.set, button.key = set, key
+    if set == classFilter then
+        button.icon = ClassIcon(button, 18, 2)
+        SetClass(button.icon, key)
+    else
+        button.text = Text(button, 13, COLOR.dim)
+        button.text:SetPoint("CENTER", 0, 0)
+        button.text:SetText(name)
+    end
+    Paint(button, "HIGHLIGHT", COLOR.accent, 0.2):SetAllPoints()
+    button:SetScript("OnClick", function()
+        if set then
+            set[key] = not set[key] or nil
+        else
+            wipe(classFilter)
+            wipe(roleFilter)
+        end
+        Refresh()
+    end)
+    button:SetScript("OnEnter", function()
+        local count = 0
+        for _, member in ipairs(ns.members) do
+            if not set or set == classFilter and member.class == key or set == roleFilter and RoleOf(member) == key then count = count + 1 end
+        end
+        GameTooltip:SetOwner(button, "ANCHOR_TOP")
+        GameTooltip:AddLine(("%s: %d in the group"):format(set and name or "Everyone", count), 1, 1, 1)
+        if set == roleFilter then GameTooltip:AddLine("Set someone's role at the top right of their gear.", 0.7, 0.8, 0.7) end
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", HideTooltip)
+    filterButtons[#filterButtons + 1] = button
+end
+
+local function CreateFilters(panel)
+    for i, class in ipairs(CLASS_ORDER) do
+        local name = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class] or class
+        FilterButton(panel, 10 + (i - 1) * 25, 22, classFilter, class, name)
+    end
+    for i, role in ipairs(ROLES) do FilterButton(panel, 246 + (i - 1) * 62, 58, roleFilter, role, ROLE_NAMES[role]) end
+    FilterButton(panel, 432, 36, nil, nil, "All")
+end
+
+local function RefreshFilters()
+    local filtering = next(classFilter) or next(roleFilter)
+    for _, button in ipairs(filterButtons) do
+        local on
+        if button.set then on = button.set[button.key] or false else on = not filtering end
+        button.on:SetShown(on)
+        if button.icon then button.icon:SetAlpha((on or not next(classFilter)) and 1 or 0.4) end
+        if button.text then SetColor(button.text, on and COLOR.ink or COLOR.dim) end
+    end
+end
+
+local listSort = Sorter("gear", {
     name = function(entry) return entry.member.name:lower() end,
     score = function(entry) return entry.score end,
     level = function(entry) return entry.verdict and entry.verdict.average end,
@@ -413,6 +622,7 @@ local function GetRow(index)
     row.class = Paint(row, "ARTWORK", COLOR.accent)
     row.class:SetPoint("LEFT", 0, 0)
     row.class:SetSize(3, ROW_HEIGHT - 6)
+    row.icon = ClassIcon(row, 18, 9)
     for column, place in pairs(COLUMNS) do
         row[column] = Text(row, 13, COLOR.text, place[2])
         row[column]:SetPoint("LEFT", place[1], column == "score" and 2 or 0)
@@ -442,16 +652,21 @@ function Refresh()
     if not (window and window:IsShown()) then return end
     local list = ns.RankGroup()
     local scanned, best, chosen = 0, 1, nil
-    for _, entry in ipairs(list) do best = math.max(best, entry.score or 0) end
-    for i, entry in ipairs(listSort:Apply(list)) do
+    for _, entry in ipairs(list) do
+        best = math.max(best, entry.score or 0)
+        if entry.member.scanned then scanned = scanned + 1 end
+        if entry.member.guid == selected then chosen = entry end
+    end
+    local shown = listSort:Apply(Filtered(list))
+    RefreshFilters()
+    for i, entry in ipairs(shown) do
         local row, member, verdict = GetRow(i), entry.member, entry.verdict
-        if member.scanned then scanned = scanned + 1 end
-        if member.guid == selected then chosen = entry end
         row.guid = member.guid
         row.selection:SetShown(member.guid == selected)
 
         local class = ClassColor(member.class)
         row.class:SetColorTexture(class[1], class[2], class[3], 1)
+        SetClass(row.icon, member.class)
         row.name:SetText(member.name)
         SetColor(row.name, class)
 
@@ -479,9 +694,9 @@ function Refresh()
         SetColor(row.status, status[2])
         row:Show()
     end
-    for i = #list + 1, #rows do rows[i]:Hide() end
-
-    SetListHeight(#list * ROW_HEIGHT)
+    for i = #shown + 1, #rows do rows[i]:Hide() end
+    emptyText:SetShown(#shown == 0)
+    SetListHeight(#shown * ROW_HEIGHT)
 
     summary:SetText(ns.IsPaused() or ("%d of %d scanned"):format(scanned, #ns.members))
     local neediest, color = list[1], COLOR.accent
@@ -500,6 +715,7 @@ function Refresh()
     if currentTab == "loot" then ns.RefreshLoot() end
     if currentTab == "history" then ns.RefreshHistory() end
     if currentTab == "attendance" then ns.RefreshAttendance() end
+    if currentTab == "options" then ns.RefreshOptions() end
 end
 ns.OnChanged = function() Refresh() end
 
@@ -509,15 +725,19 @@ local function CreateListPanel()
     panel:SetPoint("TOPLEFT", SIDE, -PANEL_TOP)
     InkPanel(panel)
 
+    CreateFilters(panel)
     local titles = { name = "Player", score = "Score", level = "iLvl", enchants = "No enchant", need = "Need", status = "Status" }
     for column, title in pairs(titles) do
-        listSort:AddTitle(panel, column, COLUMNS[column][1] + 1, 10, COLUMNS[column][2], title, column == "need")
+        listSort:AddTitle(panel, column, COLUMNS[column][1] + 1, FILTERS + 10, COLUMNS[column][2], title, column == "need")
     end
     local rule = Paint(panel, "ARTWORK", COLOR.border)
-    rule:SetPoint("TOPLEFT", 1, -30)
+    rule:SetPoint("TOPLEFT", 1, -(FILTERS + 30))
     rule:SetSize(LIST_WIDTH - 2, 1)
+    emptyText = Text(panel, 14, COLOR.dim)
+    emptyText:SetPoint("TOPLEFT", 14, -(FILTERS + 42))
+    emptyText:SetText("Nobody matches these filters. Click All to show everyone.")
 
-    content, SetListHeight = ScrollArea(panel, 32, LIST_WIDTH - 10, LIST_VIEW, ROW_HEIGHT)
+    content, SetListHeight = ScrollArea(panel, FILTERS + 32, LIST_WIDTH - 10, LIST_VIEW, ROW_HEIGHT)
     return panel
 end
 
@@ -525,6 +745,7 @@ end
 
 local function SelectTab(key)
     currentTab = key
+    if key ~= "options" then lastTab, ns.db.tab = key, key end
     HideTooltip()
     for name, tab in pairs(tabs) do
         tab.active:SetShown(name == key)
@@ -534,10 +755,10 @@ local function SelectTab(key)
     Refresh()
 end
 
-local function CreateTab(key, label, x)
+local function CreateTab(key, label, height, point, x, y)
     local tab = CreateFrame("Button", nil, window)
-    tab:SetSize(TAB_WIDTH, 30)
-    tab:SetPoint("TOPLEFT", x, -(HEADER + 6))
+    tab:SetSize(TAB_WIDTH, height)
+    tab:SetPoint(point, x, y)
     Fill(tab, COLOR.paper)
     Outline(tab, COLOR.ink)
     Paint(tab, "HIGHLIGHT", COLOR.line, 0.2):SetAllPoints()
@@ -546,7 +767,10 @@ local function CreateTab(key, label, x)
     tab.label = Text(tab, 14, COLOR.ink)
     tab.label:SetPoint("CENTER", 0, 0)
     tab.label:SetText(label)
-    tab:SetScript("OnClick", function() SelectTab(key) end)
+    tab:SetScript("OnClick", function()
+        if key == "options" and currentTab == key then key = lastTab end -- a second click closes the options
+        SelectTab(key)
+    end)
     tabs[key] = tab
 end
 
@@ -556,7 +780,7 @@ local function CreateWindow()
     window = CreateFrame("Frame", "RaidGearCheckFrame", UIParent)
     window:Hide()
     window:SetSize(WIDTH, HEIGHT)
-    window:SetPoint("CENTER", 0, 0)
+    PlaceWindow()
     window:SetFrameStrata("HIGH")
     window:SetClampedToScreen(true)
     Fill(window, COLOR.paper)
@@ -564,7 +788,12 @@ local function CreateWindow()
     window:SetMovable(true)
     window:RegisterForDrag("LeftButton")
     window:SetScript("OnDragStart", window.StartMoving)
-    window:SetScript("OnDragStop", window.StopMovingOrSizing)
+    window:SetScript("OnDragStop", function()
+        window:StopMovingOrSizing()
+        window:SetUserPlaced(false)
+        SavePosition()
+        PlaceWindow()
+    end)
     tinsert(UISpecialFrames, "RaidGearCheckFrame") -- Escape closes it
 
     Art(window, "BORDER", "Header", WIDTH, HEADER, 0, 1896 / 2048, 0, 328 / 512):SetPoint("TOPLEFT", 0, 0)
@@ -611,6 +840,8 @@ local function CreateWindow()
     cross:SetText("X")
     close:SetScript("OnClick", function() window:Hide() end)
 
+    CreateGrip(trim)
+
     local banner = CreateFrame("Frame", nil, window)
     local bannerLeft = SIDE + 4 * (TAB_WIDTH + 6) + 6 -- right of the tabs
     banner:SetPoint("TOPLEFT", bannerLeft, -(HEADER + 6))
@@ -626,14 +857,12 @@ local function CreateWindow()
     panels.loot = { ns.CreateLootPanel(window) }
     panels.history = { ns.CreateHistoryPanels(window) }
     panels.attendance = { ns.CreateAttendancePanel(window) }
-    CreateTab("gear", "Gear", SIDE)
-    CreateTab("loot", "Loot", SIDE + TAB_WIDTH + 6)
-    CreateTab("history", "History", SIDE + 2 * (TAB_WIDTH + 6))
-    CreateTab("attendance", "Attendance", SIDE + 3 * (TAB_WIDTH + 6))
-    SelectTab(currentTab)
-
-    Checkbox("Check head, shoulder and leg enchants", 280, SIDE, "extraEnchants")
-    Checkbox("Show upgrades on item tooltips", 235, 330, "lootTips")
+    panels.options = { ns.CreateOptionsPanel(window) }
+    for i, tab in ipairs({ { "gear", "Gear" }, { "loot", "Loot" }, { "history", "History" }, { "attendance", "Attendance" } }) do
+        CreateTab(tab[1], tab[2], 30, "TOPLEFT", SIDE + (i - 1) * (TAB_WIDTH + 6), -(HEADER + 6))
+    end
+    CreateTab("options", "Options", 26, "BOTTOMLEFT", SIDE, FOOT)
+    SelectTab(panels[ns.db.tab] and ns.db.tab or "gear")
 
     FlatButton("Report to chat", 116, -SIDE - 98, ns.Report)
     FlatButton("Rescan", 90, -SIDE, ns.Rescan, true)
@@ -641,6 +870,7 @@ local function CreateWindow()
     window:SetScript("OnShow", function()
         selected = selected or ns.Plain(UnitGUID("player"))
         ns.windowOpen = true
+        PlaceWindow() -- the screen may have changed size since
         ns.RefreshRoster()
     end)
     window:SetScript("OnHide", function()
@@ -679,13 +909,20 @@ SlashCmdList.RAIDGEARCHECK = function(input)
         OpenTab("history")
     elseif command == "attendance" then
         OpenTab("attendance")
+    elseif command == "options" or command == "config" then
+        OpenTab("options")
+    elseif command == "reset" then
+        ns.ResetWindow()
+        ns.Print("the window is back in the middle at normal size.")
     elseif command == "alerts" then
         ns.db.lootAlerts = not ns.db.lootAlerts
+        ns.OnChanged()
         ns.Print(ns.db.lootAlerts and "you get a chat line when an upgrade drops."
             or "no more chat lines when an upgrade drops. The Loot tab still lists them.")
     elseif command == "minimap" then
         ns.db.minimapButton = not ns.db.minimapButton
         ns.UpdateMinimapButton()
+        ns.OnChanged()
         ns.Print(ns.db.minimapButton and "minimap button shown." or "minimap button hidden. /rgc minimap brings it back.")
     elseif command == "min" and tonumber(value) then
         ns.db.minItemLevel = math.max(0, math.floor(tonumber(value)))
@@ -699,6 +936,8 @@ SlashCmdList.RAIDGEARCHECK = function(input)
         ns.Print("/rgc loot shows recent drops and who they are for")
         ns.Print("/rgc history shows past raids and who won what")
         ns.Print("/rgc attendance shows who came to each raid")
+        ns.Print("/rgc options opens the settings")
+        ns.Print("/rgc reset puts the window back in the middle at normal size")
         ns.Print("/rgc alerts turns the chat line for dropped upgrades on or off (only you see it)")
         ns.Print("/rgc minimap shows or hides the minimap button")
         ns.Print("/rgc min 55 marks items below item level 55 (0 turns it off)")

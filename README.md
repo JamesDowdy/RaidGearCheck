@@ -19,6 +19,10 @@ A World of Warcraft addon for the WoW Forever client. It scans your party's or r
 
 Scanning works in dungeons and raids. History and attendance record raids only. Players have to be close to you to be scanned.
 
+Use the class icons and the Tank, Healer and Damage buttons above the group list to show only some players. Roles come from the group; if someone's is missing or wrong, click the role at the top right of their gear to change it.
+
+Drag the bottom right corner to resize the window. Its size, position, tab and sorting are remembered.
+
 Click a column title to sort by it, again to reverse it, and a third time to go back to the normal order.
 
 ## Commands
@@ -29,6 +33,8 @@ Click a column title to sort by it, again to reverse it, and a third time to go 
 | `/rgc scan` | Rescans everyone |
 | `/rgc report` | Posts the results to group chat |
 | `/rgc loot`, `/rgc history`, `/rgc attendance` | Opens that tab |
+| `/rgc options` | Opens the settings |
+| `/rgc reset` | Puts the window back in the middle at normal size |
 | `/rgc alerts` | Turns the chat line for dropped upgrades on or off (only you see it) |
 | `/rgc minimap` | Shows or hides the minimap button |
 | `/rgc min 55` | Marks items below item level 55 (0 turns it off) |
