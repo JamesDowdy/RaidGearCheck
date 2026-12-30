@@ -1,0 +1,8 @@
+# Only the addon, the readme and its picture are published.
+/*
+!/.gitignore
+!/README.md
+!/RaidGearCheck/
+!/Preview/
+/Preview/*
+!/Preview/Header.png
