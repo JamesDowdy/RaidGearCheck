@@ -259,7 +259,7 @@ function ns.CreateHistoryPanels(window)
     Titles(list.frame, LIST_COLUMNS, 10, listSort)
 
     detail = Panel(window, DETAIL_WIDTH, ui.SIDE + LIST_WIDTH + GAP, DETAIL_TOP)
-    detail.title = ui.Text(detail.frame, 18, COLOR.accent, DETAIL_WIDTH - 24)
+    detail.title = ui.Title(detail.frame, 17, COLOR.accent, DETAIL_WIDTH - 24)
     detail.title:SetPoint("TOPLEFT", 12, -11)
     detail.stats = ui.Text(detail.frame, 11, COLOR.dim, DETAIL_WIDTH - 24)
     detail.stats:SetFont(ui.FONT, 11, "")

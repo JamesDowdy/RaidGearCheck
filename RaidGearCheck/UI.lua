@@ -13,6 +13,7 @@ local LIST_VIEW = PANEL_HEIGHT - FILTERS - 34 -- visible height of the list, bel
 local MIN_SCALE, MAX_SCALE = 0.6, 1.5
 local FONT = "Fonts\\FRIZQT__.TTF" -- the game's own
 local MEDIA = "Interface\\AddOns\\RaidGearCheck\\Media\\"
+local TITLE_FONT = MEDIA .. "Fonts\\Metamorphous-Regular.ttf" -- SIL Open Font License, see Media\\Fonts
 local ROUNDING = 8           -- size of the corner pieces of rounded boxes
 local GLYPHS = { gear = 0, stats = 1, loot = 2, history = 3, attendance = 4, options = 5, close = 6, grip = 7 } -- places in Media\Icons
 
@@ -185,6 +186,19 @@ end
 
 local function SetColor(text, color) text:SetTextColor(color[1], color[2], color[3]) end
 
+-- Text in the title font. Its thin strokes are thickened by a shadow in the same color, a hair to the right.
+local function Title(parent, size, color, width)
+    local title = Text(parent, size, color, width)
+    title:SetFont(TITLE_FONT, size, "")
+    title:SetShadowOffset(0.8, 0)
+    function title:SetTitleColor(new)
+        self:SetTextColor(new[1], new[2], new[3])
+        self:SetShadowColor(new[1], new[2], new[3], 1)
+    end
+    title:SetTitleColor(color)
+    return title
+end
+
 local function ClassColor(class)
     local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
     if color then return { color.r * 0.8 + 0.2, color.g * 0.8 + 0.2, color.b * 0.8 + 0.2 } end -- a little lighter, for the dark panels
@@ -351,7 +365,7 @@ end
 -- For the other tabs.
 ns.ui = {
     Paint = Paint, Fill = Fill, Panel = Panel, Plate = Plate, Text = Text, ClassColor = ClassColor, ClassIcon = ClassIcon, SetClass = SetClass, QualityColor = QualityColor,
-    GetIcon = GetIcon, COLOR = COLOR, FONT = FONT, MEDIA = MEDIA,
+    GetIcon = GetIcon, COLOR = COLOR, FONT = FONT, Title = Title, MEDIA = MEDIA,
     ScrollArea = ScrollArea, Sorter = Sorter, PANEL_TOP = PANEL_TOP, PANEL_HEIGHT = PANEL_HEIGHT,
     PANEL_WIDTH = WIDTH - 2 * SIDE, SIDE = SIDE,
 }
@@ -526,7 +540,7 @@ local function CreateGearPanel()
     gearClass = ClassIcon(panel, 22, 0)
     gearClass:ClearAllPoints()
     gearClass:SetPoint("TOPLEFT", 12, -9)
-    gearTitle = Text(panel, 18, COLOR.text, 230)
+    gearTitle = Title(panel, 17, COLOR.text, 230)
     gearRole = CreateFrame("Button", nil, panel)
     gearRole:SetSize(104, 18)
     gearRole:SetPoint("TOPRIGHT", -8, -32)
@@ -603,7 +617,7 @@ local function RefreshGear(entry)
         gearRole.text:SetText("Role: " .. (ROLE_NAMES[RoleOf(entry.member) or ""] or "not set"))
     end
     local class = ClassColor(entry and entry.member.class)
-    SetColor(gearTitle, class)
+    gearTitle:SetTitleColor(class)
     gearAccent:SetColorTexture(class[1], class[2], class[3], 1)
     gearScore:SetText(verdict and tostring(entry.score) or "")
     if not verdict then
@@ -941,7 +955,7 @@ local function CreateWindow()
     Art(window, "BORDER", "Header", WIDTH, HEADER, 0, 1824 / 2048, 0, 192 / 256):SetPoint("TOPLEFT", 0, 0)
     Round(window, "ARTWORK", COLOR.border, true)
     Art(window, "ARTWORK", "Icon", 60, 60, 0, 1, 0, 1):SetPoint("TOPLEFT", SIDE, -18)
-    local title = Text(window, 24, { 1, 0.93, 0.79 })
+    local title = Title(window, 25, { 1, 0.93, 0.79 })
     title:SetPoint("TOPLEFT", SIDE + 72, -25)
     title:SetText("Raid Gear Check")
     summary = Text(window, 12, COLOR.accent)

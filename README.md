@@ -43,3 +43,7 @@ Every stat has a rough worth for each class and role. A gain of +2.3% means the 
 | `/rgc alerts` | Turns the chat line for dropped upgrades on or off (only you see it) |
 | `/rgc minimap` | Shows or hides the minimap button |
 | `/rgc min 55` | Marks items below item level 55 (0 turns it off) |
+
+## Font
+
+The titles use Metamorphous, included under the SIL Open Font License. The license text is in `RaidGearCheck/Media/Fonts`.

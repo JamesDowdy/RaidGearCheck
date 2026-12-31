@@ -10,7 +10,7 @@ local panel
 local updates = {}              -- one function per setting that shows its current value
 
 local function Heading(text, x, y)
-    local title = ui.Text(panel, 16, COLOR.accent)
+    local title = ui.Title(panel, 15, COLOR.accent)
     title:SetPoint("TOPLEFT", x, -y)
     title:SetText(text)
     local rule = ui.Paint(panel, "ARTWORK", COLOR.line)
