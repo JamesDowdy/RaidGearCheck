@@ -1,5 +1,5 @@
 -- The window and slash commands. Gear tab: group on the left, the selected player's gear on the right.
--- Loot tab: see Drops.lua. History and Attendance tabs: see HistoryTab.lua, AttendanceTab.lua. Options: see OptionsTab.lua.
+-- Stats tab: see StatsTab.lua. Loot tab: see Drops.lua. History and Attendance tabs: see HistoryTab.lua, AttendanceTab.lua. Options: see OptionsTab.lua.
 local _, ns = ...
 
 local WIDTH, HEIGHT, HEADER = 948, 688, 164
@@ -7,7 +7,7 @@ local SIDE, FOOT = 36, 20    -- paper margin left and right of the panels, and b
 local PANEL_TOP, PANEL_HEIGHT = 210, 420
 local LIST_WIDTH, GEAR_WIDTH = 476, 388
 local ROW_HEIGHT, GEAR_ROW_HEIGHT = 26, 20
-local TAB_WIDTH = 90
+local TAB_WIDTH = 78
 local CORNER = 64            -- size of the knotwork corners
 local FILTERS = 30           -- height of the filter bar above the group list
 local LIST_VIEW = PANEL_HEIGHT - FILTERS - 34 -- visible height of the list, below its column titles
@@ -43,10 +43,24 @@ local CLASS_COORDS = {
 }
 local CLASS_ORDER = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
 local ROLES = { "TANK", "HEALER", "DAMAGER" }
-local ROLE_NAMES = { TANK = "Tank", HEALER = "Healer", DAMAGER = "Damage" }
-local ONLY_DAMAGE = { HUNTER = true, ROGUE = true, MAGE = true, WARLOCK = true }
+local ROLE_NAMES, RoleOf = ns.ROLE_NAMES, ns.RoleOf
+-- The stats view of the gear panel, in this order; a trailing % marks percentages.
+local STAT_LINES = {
+    { "sta", "Stamina" }, { "str", "Strength" }, { "agi", "Agility" }, { "int", "Intellect" }, { "spi", "Spirit" },
+    { "armor", "Armor" }, { "ap", "Attack power" }, { "rap", "Ranged attack power" }, { "feral", "Attack power in forms" },
+    { "spell", "Spell damage" }, { "heal", "Healing" }, { "fireDamage", "Fire damage" }, { "frostDamage", "Frost damage" },
+    { "shadowDamage", "Shadow damage" }, { "natureDamage", "Nature damage" }, { "arcaneDamage", "Arcane damage" },
+    { "holyDamage", "Holy damage" }, { "hit", "Hit", "%" }, { "spellHit", "Spell hit", "%" }, { "crit", "Crit", "%" },
+    { "spellCrit", "Spell crit", "%" }, { "haste", "Haste", "%" }, { "expertise", "Expertise", "%" }, { "mana", "Mana per 5 sec" },
+    { "defense", "Defense" }, { "dodge", "Dodge", "%" }, { "parry", "Parry", "%" }, { "block", "Block", "%" }, { "blockValue", "Block value" },
+}
+local SAME_AS = { spellHit = "hit", spellCrit = "crit" } -- not listed again when both are equal
+local STAT_ROWS, STAT_ROW_HEIGHT = 12, 20
+local ROLE_SOURCE = { you = "Set by you.", group = "Set in the group.", class = "All this class does.", gear = "Judged from their gear." }
 
 local window, content, SetListHeight, summary, emptyText, needLine, needBar
+local statsView, statsButton, statTexts, resistTexts, statsNote
+local showStats = false
 local gearClass, gearRole, gearTitle, gearScore, gearStats, gearUpgrades, gearAccent
 local rows, gearRows = {}, {}
 local tabs, panels = {}, {}         -- tab buttons by key; the panels each tab shows
@@ -149,13 +163,6 @@ local function SetClass(icon, class)
     local place = CLASS_COORDS[class or ""]
     icon:SetShown(place ~= nil)
     if place then icon:SetTexCoord(place[1], place[2], place[3], place[4]) end
-end
-
--- What a member plays: your own choice, else the role set in the group, else damage for classes that do nothing else.
-local function RoleOf(member)
-    local role = ns.db.roles[member.guid] or UnitGroupRolesAssigned and ns.Plain(UnitGroupRolesAssigned(member.unit))
-    if ROLE_NAMES[role or ""] then return role end
-    return ONLY_DAMAGE[member.class or ""] and "DAMAGER" or nil
 end
 
 local function QualityColor(quality)
@@ -408,6 +415,67 @@ local function NextRole(button)
     Refresh()
 end
 
+-- The other face of the gear panel: what the gear adds up to.
+local function CreateStatsView(panel)
+    statsView = CreateFrame("Frame", nil, panel)
+    statsView:SetSize(GEAR_WIDTH - 2, PANEL_HEIGHT - 74)
+    statsView:SetPoint("TOPLEFT", 1, -73)
+    statTexts, resistTexts = {}, {}
+    for i = 1, 2 * STAT_ROWS do
+        local column, row = i <= STAT_ROWS and 0 or 1, (i - 1) % STAT_ROWS
+        local x, y = 11 + column * 188, -4 - row * STAT_ROW_HEIGHT
+        local name, value = Text(statsView, 13, COLOR.dim, 128), Text(statsView, 12, COLOR.text, 48)
+        name:SetPoint("TOPLEFT", x, y)
+        value:SetFont(NUMBER_FONT, 11, "")
+        value:SetJustifyH("RIGHT")
+        value:SetPoint("TOPLEFT", x + 126, y - 1)
+        statTexts[i] = { name = name, value = value }
+    end
+    local top = 4 + STAT_ROWS * STAT_ROW_HEIGHT + 6
+    local rule = Paint(statsView, "ARTWORK", COLOR.line)
+    rule:SetPoint("TOPLEFT", 11, -top)
+    rule:SetSize(GEAR_WIDTH - 24, 1)
+    local heading = Text(statsView, 13, COLOR.accent)
+    heading:SetPoint("TOPLEFT", 11, -top - 8)
+    heading:SetText("Resistances")
+    for i, name in ipairs(ns.RESISTANCES) do
+        local x = 11 + (i - 1) * 73
+        local label, value = Text(statsView, 12, COLOR.dim, 70), Text(statsView, 14, COLOR.text, 70)
+        label:SetPoint("TOPLEFT", x, -top - 30)
+        label:SetText(ns.RESISTANCE_NAMES[name])
+        value:SetFont(NUMBER_FONT, 14, "")
+        value:SetPoint("TOPLEFT", x, -top - 46)
+        resistTexts[name] = value
+    end
+    statsNote = Text(statsView, 11, COLOR.dim, GEAR_WIDTH - 24)
+    statsNote:SetPoint("TOPLEFT", 11, -top - 72)
+end
+
+local function RefreshStatsView(entry)
+    local total, complete = ns.GearStats(entry.result.items)
+    local shown = 0
+    for _, line in ipairs(STAT_LINES) do
+        local value = total[line[1]] or 0
+        local double = SAME_AS[line[1]] and total[SAME_AS[line[1]]] == value
+        if value > 0 and not double and shown < #statTexts then
+            shown = shown + 1
+            statTexts[shown].name:SetText(line[2])
+            statTexts[shown].value:SetText((line[3] and "%.1f%%" or "%d"):format(value))
+        end
+    end
+    for i, text in ipairs(statTexts) do
+        text.name:SetShown(i <= shown)
+        text.value:SetShown(i <= shown)
+    end
+    for name, text in pairs(resistTexts) do
+        local value, target = total[name] or 0, ns.db.resistTargets[name] or 0
+        text:SetText(("%d"):format(value))
+        SetColor(text, target == 0 and (value > 0 and COLOR.text or COLOR.dim) or value >= target and COLOR.green or COLOR.red)
+    end
+    statsNote:SetText(not ns.CanReadStats() and "This game version does not let addons read item stats."
+        or not complete and "Some items are still loading." or "From gear only: no base stats, buffs, talents or set bonuses.")
+end
+
 local function CreateGearPanel()
     local panel = CreateFrame("Frame", nil, window)
     panel:SetSize(GEAR_WIDTH, PANEL_HEIGHT)
@@ -431,9 +499,9 @@ local function CreateGearPanel()
     gearRole:SetScript("OnClick", NextRole)
     gearRole:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Role, for the filters above the list", 1, 1, 1)
-        GameTooltip:AddLine(ns.db.roles[self.member.guid] and "Set by you. Click to change."
-            or "Found automatically. Click to change.", 0.7, 0.8, 0.7)
+        GameTooltip:AddLine("Role, for the filters and the loot advice", 1, 1, 1)
+        GameTooltip:AddLine(ns.db.roles[self.member.guid] and ROLE_SOURCE.you .. " Click to change."
+            or (ROLE_SOURCE[select(2, RoleOf(self.member)) or ""] or "Not known yet.") .. " Click to change.", 0.7, 0.8, 0.7)
         GameTooltip:Show()
     end)
     gearRole:SetScript("OnLeave", HideTooltip)
@@ -443,8 +511,20 @@ local function CreateGearPanel()
     gearStats = Text(panel, 12, COLOR.dim, GEAR_WIDTH - 130)
     gearStats:SetFont(NUMBER_FONT, 11, "")
     gearStats:SetPoint("TOPLEFT", 12, -35)
-    gearUpgrades = Text(panel, 13, COLOR.amber, GEAR_WIDTH - 24)
+    gearUpgrades = Text(panel, 13, COLOR.amber, GEAR_WIDTH - 82)
     gearUpgrades:SetPoint("TOPLEFT", 12, -52)
+    statsButton = CreateFrame("Button", nil, panel)
+    statsButton:SetSize(52, 18)
+    statsButton:SetPoint("TOPRIGHT", -8, -52)
+    Fill(statsButton, COLOR.accent)
+    Paint(statsButton, "HIGHLIGHT", COLOR.ink, 0.2):SetAllPoints()
+    statsButton.text = Text(statsButton, 13, COLOR.ink)
+    statsButton.text:SetPoint("CENTER", 0, 0)
+    statsButton:SetScript("OnClick", function()
+        showStats = not showStats
+        Refresh()
+    end)
+    CreateStatsView(panel)
 
     for i, slot in ipairs(ns.SLOTS) do
         local row = CreateFrame("Button", nil, panel)
@@ -477,8 +557,12 @@ local function CreateGearPanel()
 end
 
 local function RefreshGear(entry)
-    for _, row in pairs(gearRows) do row:SetShown(entry ~= nil and entry.verdict ~= nil) end
     local verdict = entry and entry.verdict
+    for _, row in pairs(gearRows) do row:SetShown(verdict ~= nil and not showStats) end
+    statsView:SetShown(verdict ~= nil and showStats)
+    statsButton:SetShown(verdict ~= nil)
+    statsButton.text:SetText(showStats and "Items" or "Stats")
+    if verdict and showStats then RefreshStatsView(entry) end
     gearTitle:SetText(entry and entry.member.name or "No player selected")
     SetClass(gearClass, entry and entry.member.class)
     gearTitle:ClearAllPoints()
@@ -712,6 +796,7 @@ function Refresh()
     end
     needBar:SetColorTexture(color[1], color[2], color[3], 1)
     RefreshGear(chosen)
+    if currentTab == "stats" then ns.RefreshStats() end
     if currentTab == "loot" then ns.RefreshLoot() end
     if currentTab == "history" then ns.RefreshHistory() end
     if currentTab == "attendance" then ns.RefreshAttendance() end
@@ -843,7 +928,7 @@ local function CreateWindow()
     CreateGrip(trim)
 
     local banner = CreateFrame("Frame", nil, window)
-    local bannerLeft = SIDE + 4 * (TAB_WIDTH + 6) + 6 -- right of the tabs
+    local bannerLeft = SIDE + 5 * (TAB_WIDTH + 6) + 6 -- right of the tabs
     banner:SetPoint("TOPLEFT", bannerLeft, -(HEADER + 6))
     banner:SetSize(WIDTH - SIDE - bannerLeft, 30)
     Fill(banner, COLOR.panel)
@@ -854,11 +939,14 @@ local function CreateWindow()
     needLine:SetPoint("LEFT", 14, 0)
 
     panels.gear = { CreateListPanel(), CreateGearPanel() }
+    panels.stats = { ns.CreateStatsPanel(window) }
     panels.loot = { ns.CreateLootPanel(window) }
     panels.history = { ns.CreateHistoryPanels(window) }
     panels.attendance = { ns.CreateAttendancePanel(window) }
     panels.options = { ns.CreateOptionsPanel(window) }
-    for i, tab in ipairs({ { "gear", "Gear" }, { "loot", "Loot" }, { "history", "History" }, { "attendance", "Attendance" } }) do
+    for i, tab in ipairs({
+        { "gear", "Gear" }, { "stats", "Stats" }, { "loot", "Loot" }, { "history", "History" }, { "attendance", "Attendance" },
+    }) do
         CreateTab(tab[1], tab[2], 30, "TOPLEFT", SIDE + (i - 1) * (TAB_WIDTH + 6), -(HEADER + 6))
     end
     CreateTab("options", "Options", 26, "BOTTOMLEFT", SIDE, FOOT)
@@ -903,6 +991,8 @@ SlashCmdList.RAIDGEARCHECK = function(input)
     elseif command == "report" then
         ns.RefreshRoster()
         ns.Report()
+    elseif command == "stats" or command == "resist" then
+        OpenTab("stats")
     elseif command == "loot" or command == "drops" then
         OpenTab("loot")
     elseif command == "history" then
@@ -933,6 +1023,7 @@ SlashCmdList.RAIDGEARCHECK = function(input)
         ns.Print("/rgc opens the window")
         ns.Print("/rgc scan rescans everyone")
         ns.Print("/rgc report posts the results to group chat")
+        ns.Print("/rgc stats shows everyone's stats and resistances")
         ns.Print("/rgc loot shows recent drops and who they are for")
         ns.Print("/rgc history shows past raids and who won what")
         ns.Print("/rgc attendance shows who came to each raid")

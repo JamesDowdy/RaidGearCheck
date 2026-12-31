@@ -29,6 +29,8 @@ function ns.BuildReport()
     local ranked, average = ns.RankGroup()
     local scanned = 0
     local needy, unenchanted, empty, low, unscanned = {}, {}, {}, {}, {}
+    local resist, short = {}, 0 -- players below each resistance you asked for on the Stats tab
+    for _, name in ipairs(ns.RESISTANCES) do resist[name] = {} end
     for _, entry in ipairs(ranked) do
         local member, verdict = entry.member, entry.verdict
         if verdict then
@@ -42,6 +44,13 @@ function ns.BuildReport()
             add(unenchanted, verdict.unenchanted)
             add(empty, verdict.empty)
             add(low, verdict.low)
+            local total, complete = ns.GearStats(entry.result.items)
+            for name, target in pairs(complete and ns.db.resistTargets or {}) do
+                if (total[name] or 0) < target then
+                    table.insert(resist[name], ("%s %d"):format(member.name, total[name] or 0))
+                    short = short + 1
+                end
+            end
         else
             unscanned[#unscanned + 1] = member.name
         end
@@ -53,8 +62,11 @@ function ns.BuildReport()
     AddWrapped(lines, "Missing enchants:", unenchanted)
     AddWrapped(lines, "Empty slots:", empty)
     AddWrapped(lines, ("Below item level %d:"):format(ns.db.minItemLevel), low)
+    for _, name in ipairs(ns.RESISTANCES) do
+        AddWrapped(lines, ("Below %d %s resistance:"):format(ns.db.resistTargets[name] or 0, name), resist[name])
+    end
     AddWrapped(lines, "Not scanned:", unscanned)
-    if #needy + #unenchanted + #empty + #low == 0 then lines[#lines + 1] = "No gear problems found." end
+    if #needy + #unenchanted + #empty + #low + short == 0 then lines[#lines + 1] = "No gear problems found." end
     return lines
 end
 

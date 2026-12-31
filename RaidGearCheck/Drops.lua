@@ -92,7 +92,7 @@ function ns.RefreshLoot()
         ui.SetClass(row.class, best and best.member.class)
         row.player:SetText(best and best.member.name or unscanned > 0 and "Nobody so far" or "No upgrade")
         row.player:SetTextColor(class[1], class[2], class[3])
-        row.gain:SetText(best and "+" .. best.gain or unscanned > 0 and unscanned .. " not scanned" or "")
+        row.gain:SetText(best and ns.GainText(best) or unscanned > 0 and unscanned .. " not scanned" or "")
         local gainColor = best and COLOR.green or COLOR.dim
         row.gain:SetTextColor(gainColor[1], gainColor[2], gainColor[3])
         row.others:SetText(line.others)
@@ -124,7 +124,7 @@ local function Announce(link)
     local best = found[1]
     if not best then return end
     local more = #found > 1 and (" and %d more"):format(#found - 1) or ""
-    ns.Print(("%s is an upgrade for %s (+%d)%s."):format(link, best.member.name, best.gain, more))
+    ns.Print(("%s is an upgrade for %s (%s)%s."):format(link, best.member.name, ns.GainText(best), more))
 end
 ---------------------------------------------------------------- noticing drops
 

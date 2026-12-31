@@ -1,13 +1,14 @@
 ## Interface: 16001
 ## Title: Raid Gear Check
 ## Notes: Scans your party or raid's gear: gear score, missing enchants, and who needs upgrades most. Type /rgc
-## Version: 0.13.0
+## Version: 0.14.0
 ## SavedVariables: RaidGearCheckDB
 ## IconTexture: Interface\AddOns\RaidGearCheck\Media\Icon
 ## AddonCompartmentFunc: RaidGearCheck_OnAddonCompartmentClick
 
 Gear.lua
 Rank.lua
+Stats.lua
 Scanner.lua
 Loot.lua
 Minimap.lua
@@ -18,3 +19,4 @@ History.lua
 HistoryTab.lua
 AttendanceTab.lua
 OptionsTab.lua
+StatsTab.lua

@@ -1,4 +1,4 @@
--- Loot helper: item tooltips list who in the group would gain the most gear score from the item.
+-- Loot helper: item tooltips list who in the group would gain the most from the item, going by the stats their role needs.
 local _, ns = ...
 local Plain = ns.Plain
 
@@ -6,6 +6,9 @@ local GetItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
 local GetItemLevel = C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo
 
 local MAX_SHOWN = 5
+local MIN_GAIN = 0.2                           -- percent; anything less is not worth calling an upgrade
+-- What these do is mostly in effects that have no numbers, so they are compared by gear score.
+local NO_STATS = { INVTYPE_TRINKET = true, INVTYPE_RELIC = true }
 local WEAPON, ARMOR = 2, 4                     -- item classes
 local CLOTH, PLATE, SHIELD = 1, 4, 6           -- armor subclasses
 local MAX_LEVEL, HEAVY_ARMOR_LEVEL = 60, 40    -- mail and plate wearers get theirs at 40
@@ -64,16 +67,27 @@ local function CanUse(member, item)
     return kind <= heaviest, kind == heaviest
 end
 
--- The best gear score gain from wearing the item, and the slot it goes in. Nil if it is no upgrade.
-local function BestGain(member, items, item)
-    local before = ns.ScoreGear(items, member.class)
+-- How a member's gear is measured: a function(items) and the unit of the gains, "%" of what their gear is worth to
+-- their role, or "" for gear score. Third: whether the item is made for them. Nil while the game is still loading.
+local function Measure(member, items, item)
+    local weights = ns.CanReadStats() and not NO_STATS[item.equipLoc] and ns.WeightsFor(member, items)
+    if not weights then return function(gear) return (ns.ScoreGear(gear, member.class)) end, "", true end
+    local worn = ns.GearWorth(items, weights)
+    local stats = ns.ItemStats(item.link, true)
+    if not worn or not stats then return nil end
+    return function(gear) return ns.GearWorth(gear, weights) / math.max(worn, 1) * 100 end, "%", ns.ItemSuits(stats, weights)
+end
+
+-- The best gain from wearing the item, and the slot it goes in. Nil if it is no upgrade.
+local function BestGain(member, items, item, Worth, smallest)
+    local before = Worth(items)
     local id = ItemID(item.link)
     local slots = SLOTS_FOR[item.equipLoc]
     for _, slot in ipairs(slots) do
         if items[slot] and ItemID(items[slot].link) == id then return nil end -- already wearing it
     end
     local rules = CLASSES[member.class]
-    local best, bestSlot = 0, nil
+    local best, bestSlot = smallest, nil
     for _, slot in ipairs(slots) do
         local fits = true
         if slot == 17 then
@@ -90,7 +104,7 @@ local function BestGain(member, items, item)
             for k, v in pairs(items) do tried[k] = v end
             tried[slot] = item
             if ns.UsesBothHands(item) then tried[17] = nil end
-            local gain = ns.ScoreGear(tried, member.class) - before
+            local gain = Worth(tried) - before
             if gain > best then best, bestSlot = gain, slot end
         end
     end
@@ -98,7 +112,7 @@ local function BestGain(member, items, item)
 end
 
 -- allowed: optional function(member) for items limited to certain classes.
--- Returns upgrades, best first: { member, gain, slot, usual }, and how many members have no scan yet.
+-- Returns upgrades, best first: { member, gain, unit, slot, usual }, and how many members have no scan yet.
 local function FindUpgrades(link, allowed)
     local _, _, quality, baseLevel, requiredLevel, _, _, _, equipLoc, _, _, classID, subclassID = GetItemInfo(link)
     if not quality or not SLOTS_FOR[equipLoc] then return {}, 0 end
@@ -112,9 +126,12 @@ local function FindUpgrades(link, allowed)
         if usable and (not allowed or allowed(member)) then
             local result = ns.db.results[member.guid]
             local items = member.unit == "player" and ns.ReadGear("player") or result and result.items
-            if items then
-                local gain, slot = BestGain(member, items, item)
-                if gain then found[#found + 1] = { member = member, gain = gain, slot = slot, usual = usual } end
+            local Worth, unit, suits
+            if items then Worth, unit, suits = Measure(member, items, item) end
+            if Worth then
+                local gain, slot
+                if suits then gain, slot = BestGain(member, items, item, Worth, unit == "%" and MIN_GAIN or 0) end
+                if gain then found[#found + 1] = { member = member, gain = gain, unit = unit, slot = slot, usual = usual } end
             else
                 unscanned = unscanned + 1
             end
@@ -127,6 +144,9 @@ local function FindUpgrades(link, allowed)
     end)
     return found, unscanned
 end
+
+-- "+2.3%" of what their gear is worth to them, or "+12" gear score.
+function ns.GainText(entry) return (entry.unit == "%" and "+%.1f%%" or "+%d"):format(entry.gain) end
 
 ---------------------------------------------------------------- tooltip
 
@@ -179,12 +199,12 @@ local function OnItemTooltip(tooltip, data)
     local found, unscanned, bound = ns.UpgradesFor(link, data)
     if bound or #found == 0 then return end
     tooltip:AddLine(" ")
-    tooltip:AddLine("Gear score upgrade for", 0.98, 0.88, 0.6)
+    tooltip:AddLine(found[1].unit == "%" and "Upgrade for" or "Gear score upgrade for", 0.98, 0.88, 0.6)
     for i = 1, math.min(MAX_SHOWN, #found) do
         local entry = found[i]
         local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[entry.member.class]
         local note = entry.usual and "" or " (lighter armor)"
-        tooltip:AddDoubleLine(entry.member.name .. note, ("+%d %s"):format(entry.gain, ns.SLOT_NAMES[entry.slot]),
+        tooltip:AddDoubleLine(entry.member.name .. note, ns.GainText(entry) .. " " .. ns.SLOT_NAMES[entry.slot],
             color and color.r or 1, color and color.g or 1, color and color.b or 1, 0.33, 0.85, 0.52)
     end
     if #found > MAX_SHOWN then tooltip:AddLine(("and %d more"):format(#found - MAX_SHOWN), 0.56, 0.63, 0.6) end
