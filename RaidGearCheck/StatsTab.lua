@@ -63,14 +63,14 @@ local function GetRow(index)
     if index % 2 == 1 then ui.Fill(row, COLOR.window, 0.45) end
     row.class = ui.ClassIcon(row, 18, 12)
     for column, place in pairs(COLUMNS) do
-        row[column] = ui.Text(row, 13, COLOR.text, place[2])
+        row[column] = ui.Text(row, 12, COLOR.text, place[2])
         row[column]:SetPoint("LEFT", place[1], 0)
-        if column ~= "name" and column ~= "role" then row[column]:SetFont(ui.NUMBER_FONT, 11, "") end
+        if column ~= "name" and column ~= "role" then row[column]:SetFont(ui.FONT, 11, "") end
     end
     row.resist = {}
     for i, name in ipairs(ns.RESISTANCES) do
         local text = ui.Text(row, 12, COLOR.text, RESIST_WIDTH - 8)
-        text:SetFont(ui.NUMBER_FONT, 12, "")
+        text:SetFont(ui.FONT, 12, "")
         text:SetJustifyH("CENTER")
         text:SetPoint("LEFT", RESIST_LEFT + (i - 1) * RESIST_WIDTH, 0)
         row.resist[name] = text
@@ -121,7 +121,7 @@ end
 
 -- The row under the titles where you set how much resistance everyone should have.
 local function CreateTargets()
-    local label = ui.Text(panel, 13, COLOR.accent)
+    local label = ui.Text(panel, 12, COLOR.accent)
     label:SetPoint("TOPLEFT", 14, -39)
     label:SetText("Resistance wanted on gear. Hold Shift for steps of 1.")
     for i, name in ipairs(ns.RESISTANCES) do
@@ -132,18 +132,10 @@ local function CreateTargets()
             ns.OnChanged()
         end
         for _, side in ipairs({ { "-", 0, -1 }, { "+", RESIST_WIDTH - 24, 1 } }) do
-            local button = CreateFrame("Button", nil, panel)
-            button:SetSize(16, 16)
-            button:SetPoint("TOPLEFT", left + side[2], -38)
-            ui.Fill(button, COLOR.accent)
-            ui.Paint(button, "HIGHLIGHT", COLOR.ink, 0.2):SetAllPoints()
-            local sign = ui.Text(button, 13, COLOR.ink)
-            sign:SetPoint("CENTER", 0, 0)
-            sign:SetText(side[1])
-            button:SetScript("OnClick", function() Change(side[3]) end)
+            ui.Plate(panel, side[1], 16, 16, function() Change(side[3]) end):SetPoint("TOPLEFT", left + side[2], -38)
         end
         local text = ui.Text(panel, 12, COLOR.text, RESIST_WIDTH - 42)
-        text:SetFont(ui.NUMBER_FONT, 12, "")
+        text:SetFont(ui.FONT, 12, "")
         text:SetJustifyH("CENTER")
         text:SetPoint("TOPLEFT", left + 17, -40)
         targetTexts[name] = text
@@ -154,7 +146,7 @@ function ns.CreateStatsPanel(window)
     panel = CreateFrame("Frame", nil, window)
     panel:SetSize(ui.PANEL_WIDTH, ui.PANEL_HEIGHT)
     panel:SetPoint("TOPLEFT", ui.SIDE, -ui.PANEL_TOP)
-    ui.InkPanel(panel)
+    ui.Panel(panel)
     for column, place in pairs(COLUMNS) do sort:AddTitle(panel, column, place[1] + 1, 10, place[2], place[3]) end
     for i, name in ipairs(ns.RESISTANCES) do
         sort:AddTitle(panel, name, 1 + RESIST_LEFT + (i - 1) * RESIST_WIDTH, 10, RESIST_WIDTH - 8, ns.RESISTANCE_NAMES[name], true)
@@ -164,7 +156,7 @@ function ns.CreateStatsPanel(window)
     rule:SetPoint("TOPLEFT", 1, -(TOP - 2))
     rule:SetSize(ui.PANEL_WIDTH - 2, 1)
     content, SetContentHeight = ui.ScrollArea(panel, TOP, ui.PANEL_WIDTH - 10, ui.PANEL_HEIGHT - TOP - 2, ROW_HEIGHT)
-    emptyText = ui.Text(panel, 14, COLOR.dim)
+    emptyText = ui.Text(panel, 13, COLOR.dim)
     emptyText:SetPoint("BOTTOMLEFT", 14, 12)
     emptyText:SetText("This game version does not let addons read item stats.")
     return panel

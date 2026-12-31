@@ -1,17 +1,16 @@
--- Options: every setting in one place. Opened with the Options button at the bottom left, or /rgc options.
+-- Options: every setting in one place. Opened with the cog in the banner, or /rgc options.
 local _, ns = ...
 local ui, COLOR = ns.ui, ns.ui.COLOR
 
 local LEFT, RIGHT = 28, 456     -- the two columns
-local COLUMN_WIDTH, NOTE_INDENT = 392, 28
+local COLUMN_WIDTH, NOTE_INDENT = 392, 46
 local LEVEL_STEP, SCALE_STEP = 5, 0.05
 
 local panel
 local updates = {}              -- one function per setting that shows its current value
 
 local function Heading(text, x, y)
-    local title = ui.Text(panel, 20, COLOR.accent)
-    title:SetFont(ui.TITLE_FONT, 20, "")
+    local title = ui.Text(panel, 16, COLOR.accent)
     title:SetPoint("TOPLEFT", x, -y)
     title:SetText(text)
     local rule = ui.Paint(panel, "ARTWORK", COLOR.line)
@@ -20,48 +19,54 @@ local function Heading(text, x, y)
 end
 
 local function Label(parent, text, note, x)
-    local label = ui.Text(parent, 14, COLOR.text)
+    local label = ui.Text(parent, 13, COLOR.text)
     label:SetPoint("TOPLEFT", x, -1)
     label:SetText(text)
-    local small = ui.Text(parent, 12, COLOR.dim, COLUMN_WIDTH - NOTE_INDENT)
+    local small = ui.Text(parent, 11, COLOR.dim, COLUMN_WIDTH - NOTE_INDENT)
     small:SetPoint("TOPLEFT", NOTE_INDENT, -21)
     small:SetText(note)
 end
 
--- A checkbox for ns.db[key]. apply: optional, runs after a change.
+-- One piece of a switch: part of the round picture, or all of it.
+local function Disc(parent, layer, width, height, left, right)
+    local disc = parent:CreateTexture(nil, layer)
+    disc:SetTexture(ui.MEDIA .. "Disc")
+    disc:SetTexCoord(left, right, 0, 1)
+    disc:SetSize(width, height)
+    return disc
+end
+
+-- A switch for ns.db[key]. apply: optional, runs after a change.
 local function Check(x, y, key, text, note, apply)
     local button = CreateFrame("Button", nil, panel)
     button:SetSize(COLUMN_WIDTH, 38)
     button:SetPoint("TOPLEFT", x, -y)
     ui.Paint(button, "HIGHLIGHT", COLOR.accent, 0.08):SetAllPoints()
-    local box = ui.Paint(button, "BORDER", COLOR.accent)
-    box:SetPoint("TOPLEFT", 2, -2)
-    box:SetSize(16, 16)
-    local inside = ui.Paint(button, "ARTWORK", COLOR.window)
-    inside:SetPoint("TOPLEFT", 3, -3)
-    inside:SetSize(14, 14)
-    local mark = ui.Paint(button, "OVERLAY", COLOR.accent)
-    mark:SetPoint("TOPLEFT", 5, -5)
-    mark:SetSize(10, 10)
+    local first, last = Disc(button, "BORDER", 8, 16, 0, 0.5), Disc(button, "BORDER", 8, 16, 0.5, 1)
+    local middle, knob = ui.Paint(button, "BORDER", COLOR.line), Disc(button, "ARTWORK", 12, 12, 0, 1)
+    first:SetPoint("TOPLEFT", 2, -1)
+    middle:SetPoint("TOPLEFT", 10, -1)
+    middle:SetSize(16, 16)
+    last:SetPoint("TOPLEFT", 26, -1)
     Label(button, text, note, NOTE_INDENT)
     button:SetScript("OnClick", function()
         ns.db[key] = not ns.db[key]
         if apply then apply() end
         ns.OnChanged()
     end)
-    updates[#updates + 1] = function() mark:SetShown(ns.db[key] and true or false) end
+    updates[#updates + 1] = function()
+        local on = ns.db[key] and true or false
+        local track, dot = on and COLOR.border or COLOR.line, on and COLOR.text or COLOR.dim
+        first:SetVertexColor(track[1], track[2], track[3])
+        last:SetVertexColor(track[1], track[2], track[3])
+        middle:SetColorTexture(track[1], track[2], track[3], 1)
+        knob:SetVertexColor(dot[1], dot[2], dot[3])
+        knob:SetPoint("TOPLEFT", on and 20 or 4, -3)
+    end
 end
 
 local function SmallButton(parent, text, width, x, onClick)
-    local button = CreateFrame("Button", nil, parent)
-    button:SetSize(width, 22)
-    button:SetPoint("TOPLEFT", x, 2)
-    ui.Fill(button, COLOR.accent)
-    ui.Paint(button, "HIGHLIGHT", COLOR.ink, 0.2):SetAllPoints()
-    local label = ui.Text(button, 14, COLOR.ink)
-    label:SetPoint("CENTER", 0, 0)
-    label:SetText(text)
-    button:SetScript("OnClick", onClick)
+    ui.Plate(parent, text, width, 22, onClick):SetPoint("TOPLEFT", x, 2)
 end
 
 -- A value with - and + buttons. value() returns the text to show; change(direction) gets -1 or 1.
@@ -72,8 +77,8 @@ local function Stepper(x, y, text, note, value, change)
     Label(row, text, note, NOTE_INDENT)
     SmallButton(row, "-", 24, COLUMN_WIDTH - 108, function() change(-1) end)
     SmallButton(row, "+", 24, COLUMN_WIDTH - 24, function() change(1) end)
-    local shown = ui.Text(row, 13, COLOR.text, 56)
-    shown:SetFont(ui.NUMBER_FONT, 12, "")
+    local shown = ui.Text(row, 12, COLOR.text, 56)
+    shown:SetFont(ui.FONT, 12, "")
     shown:SetJustifyH("CENTER")
     shown:SetPoint("TOPLEFT", COLUMN_WIDTH - 82, -3)
     updates[#updates + 1] = function() shown:SetText(value()) end
@@ -87,11 +92,11 @@ function ns.CreateOptionsPanel(window)
     panel = CreateFrame("Frame", nil, window)
     panel:SetSize(ui.PANEL_WIDTH, ui.PANEL_HEIGHT)
     panel:SetPoint("TOPLEFT", ui.SIDE, -ui.PANEL_TOP)
-    ui.InkPanel(panel)
+    ui.Panel(panel)
 
     Heading("Gear checks", LEFT, 18)
     Check(LEFT, 60, "extraEnchants", "Check head, shoulder and leg enchants",
-        "These come from quests and reputations, so they are off by default.")
+        "From quests and reputations, so this is off at first.")
     Stepper(LEFT, 110, "Mark low items", "Below this item level. Hold Shift for steps of 1.",
         function() return ns.db.minItemLevel == 0 and "Off" or tostring(ns.db.minItemLevel) end,
         function(direction)

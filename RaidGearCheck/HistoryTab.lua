@@ -69,7 +69,7 @@ local function ShowTooltip(row)
             local color = ui.QualityColor(wins[i].quality)
             GameTooltip:AddDoubleLine(wins[i].name, date("%b %d", wins[i].time), color[1], color[2], color[3], 1, 1, 1)
         end
-        if #wins > TOOLTIP_WINS then GameTooltip:AddLine(("and %d more"):format(#wins - TOOLTIP_WINS), 0.7, 0.8, 0.7) end
+        if #wins > TOOLTIP_WINS then GameTooltip:AddLine(("and %d more"):format(#wins - TOOLTIP_WINS), 0.75, 0.7, 0.6) end
         GameTooltip:Show()
     end
 end
@@ -97,12 +97,12 @@ local function ListRow(index)
     row.selection = ui.Paint(row, "BORDER", COLOR.accent, 0.16)
     row.selection:SetAllPoints()
     for column, place in pairs(LIST_COLUMNS) do
-        row[column] = ui.Text(row, 13, COLOR.text, place[2])
+        row[column] = ui.Text(row, 12, COLOR.text, place[2])
         row[column]:SetPoint("LEFT", place[1], 0)
     end
-    row.date:SetFont(ui.NUMBER_FONT, 11, "")
-    row.items:SetFont(ui.NUMBER_FONT, 12, "")
-    row.total = ui.Text(row, 14, COLOR.accent, LIST_WIDTH - 30) -- the first row: running total
+    row.date:SetFont(ui.FONT, 11, "")
+    row.items:SetFont(ui.FONT, 12, "")
+    row.total = ui.Text(row, 13, COLOR.accent, LIST_WIDTH - 30) -- the first row: running total
     row.total:SetPoint("LEFT", 12, 0)
     row:SetScript("OnClick", function(self)
         selected = self.raid
@@ -126,13 +126,13 @@ local function DetailRow(index)
     row.winnerClass, row.playerClass = ui.ClassIcon(row, 18, 276), ui.ClassIcon(row, 18, 12)
     row.raid, row.totals = {}, {} -- one set of texts for each view
     for column, place in pairs(RAID_COLUMNS) do
-        row.raid[column] = ui.Text(row, 13, COLOR.text, place[2])
+        row.raid[column] = ui.Text(row, 12, COLOR.text, place[2])
         row.raid[column]:SetPoint("LEFT", place[1], 0)
     end
     for column, place in pairs(TOTAL_COLUMNS) do
-        row.totals[column] = ui.Text(row, 13, COLOR.text, place[2])
+        row.totals[column] = ui.Text(row, 12, COLOR.text, place[2])
         row.totals[column]:SetPoint("LEFT", place[1], 0)
-        if column ~= "a" then row.totals[column]:SetFont(ui.NUMBER_FONT, 12, "") end
+        if column ~= "a" then row.totals[column]:SetFont(ui.FONT, 12, "") end
     end
     row:SetScript("OnEnter", ShowTooltip)
     row:SetScript("OnLeave", HideTooltip)
@@ -245,7 +245,7 @@ local function Panel(window, width, x, top)
     local frame = CreateFrame("Frame", nil, window)
     frame:SetSize(width, ui.PANEL_HEIGHT)
     frame:SetPoint("TOPLEFT", x, -ui.PANEL_TOP)
-    ui.InkPanel(frame)
+    ui.Panel(frame)
     local rule = ui.Paint(frame, "ARTWORK", COLOR.border)
     rule:SetPoint("TOPLEFT", 1, -(top - 2))
     rule:SetSize(width - 2, 1)
@@ -259,15 +259,14 @@ function ns.CreateHistoryPanels(window)
     Titles(list.frame, LIST_COLUMNS, 10, listSort)
 
     detail = Panel(window, DETAIL_WIDTH, ui.SIDE + LIST_WIDTH + GAP, DETAIL_TOP)
-    detail.title = ui.Text(detail.frame, 22, COLOR.accent, DETAIL_WIDTH - 24)
-    detail.title:SetFont(ui.TITLE_FONT, 22, "")
-    detail.title:SetPoint("TOPLEFT", 12, -8)
+    detail.title = ui.Text(detail.frame, 18, COLOR.accent, DETAIL_WIDTH - 24)
+    detail.title:SetPoint("TOPLEFT", 12, -11)
     detail.stats = ui.Text(detail.frame, 11, COLOR.dim, DETAIL_WIDTH - 24)
-    detail.stats:SetFont(ui.NUMBER_FONT, 11, "")
+    detail.stats:SetFont(ui.FONT, 11, "")
     detail.stats:SetPoint("TOPLEFT", 13, -37)
     detail.raidTitles = Titles(detail.frame, RAID_COLUMNS, 61, raidSort)
     detail.totalTitles = Titles(detail.frame, TOTAL_COLUMNS, 61, totalSort)
-    detail.empty = ui.Text(detail.frame, 14, COLOR.dim, DETAIL_WIDTH - 28)
+    detail.empty = ui.Text(detail.frame, 13, COLOR.dim, DETAIL_WIDTH - 28)
     detail.empty:SetPoint("TOPLEFT", 14, -DETAIL_TOP - 10)
     detail.frame:SetScript("OnHide", HideTooltip)
     return list.frame, detail.frame

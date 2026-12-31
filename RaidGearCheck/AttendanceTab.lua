@@ -33,7 +33,7 @@ local function ShowRaidTooltip(header)
     GameTooltip:SetOwner(header, "ANCHOR_TOP")
     GameTooltip:AddLine(raid.name, 0.98, 0.88, 0.6)
     GameTooltip:AddLine(date("%A, %b %d %Y", raid.start), 1, 1, 1)
-    GameTooltip:AddLine(("%d players, %d bosses killed"):format(present, #raid.bosses), 0.7, 0.8, 0.7)
+    GameTooltip:AddLine(("%d players, %d bosses killed"):format(present, #raid.bosses), 0.75, 0.7, 0.6)
     GameTooltip:Show()
 end
 
@@ -47,9 +47,9 @@ local function GetRow(index)
     row:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
     if index % 2 == 1 then ui.Fill(row, COLOR.window, 0.45) end
     for column, place in pairs(COLUMNS) do
-        row[column] = ui.Text(row, 13, COLOR.text, place[2])
+        row[column] = ui.Text(row, 12, COLOR.text, place[2])
         row[column]:SetPoint("LEFT", place[1], 0)
-        if column ~= "name" then row[column]:SetFont(ui.NUMBER_FONT, 12, "") end
+        if column ~= "name" then row[column]:SetFont(ui.FONT, 12, "") end
     end
     row.class = ui.ClassIcon(row, 18, 12)
     row.marks = {}
@@ -105,20 +105,20 @@ function ns.CreateAttendancePanel(window)
     panel = CreateFrame("Frame", nil, window)
     panel:SetSize(ui.PANEL_WIDTH, ui.PANEL_HEIGHT)
     panel:SetPoint("TOPLEFT", ui.SIDE, -ui.PANEL_TOP)
-    ui.InkPanel(panel)
+    ui.Panel(panel)
     local rule = ui.Paint(panel, "ARTWORK", COLOR.border)
     rule:SetPoint("TOPLEFT", 1, -(TOP - 2))
     rule:SetSize(ui.PANEL_WIDTH - 2, 1)
     for column, place in pairs(COLUMNS) do sort:AddTitle(panel, column, place[1] + 1, 10, place[2], place[3]) end
     for i = 1, SHOWN_RAIDS do -- one column per raid, latest first; hover the date for details
         local header = sort:AddTitle(panel, "raid" .. i, 1 + GRID_LEFT + (i - 1) * CELL_WIDTH, 10, CELL_WIDTH, "", true)
-        header.text:SetFont(ui.NUMBER_FONT, 11, "")
+        header.text:SetFont(ui.FONT, 11, "")
         header:SetScript("OnEnter", ShowRaidTooltip)
         header:SetScript("OnLeave", HideTooltip)
         headers[i] = header
     end
     content, SetContentHeight = ui.ScrollArea(panel, TOP, ui.PANEL_WIDTH - 10, ui.PANEL_HEIGHT - TOP - 2, ROW_HEIGHT)
-    emptyText = ui.Text(panel, 14, COLOR.dim)
+    emptyText = ui.Text(panel, 13, COLOR.dim)
     emptyText:SetPoint("TOPLEFT", 13, -TOP - 10)
     emptyText:SetText("Nothing recorded yet. Your next raid is saved automatically.")
     panel:SetScript("OnHide", HideTooltip)

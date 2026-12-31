@@ -2,31 +2,30 @@
 -- Stats tab: see StatsTab.lua. Loot tab: see Drops.lua. History and Attendance tabs: see HistoryTab.lua, AttendanceTab.lua. Options: see OptionsTab.lua.
 local _, ns = ...
 
-local WIDTH, HEIGHT, HEADER = 948, 688, 164
-local SIDE, FOOT = 36, 20    -- paper margin left and right of the panels, and below the buttons
-local PANEL_TOP, PANEL_HEIGHT = 210, 420
+local WIDTH, HEIGHT, HEADER = 912, 612, 96
+local SIDE, FOOT = 18, 12    -- margin left and right of the panels, and below the buttons
+local TAB_TOP, TAB_HEIGHT = 102, 30
+local PANEL_TOP, PANEL_HEIGHT = 142, 420
 local LIST_WIDTH, GEAR_WIDTH = 476, 388
 local ROW_HEIGHT, GEAR_ROW_HEIGHT = 26, 20
-local TAB_WIDTH = 78
-local CORNER = 64            -- size of the knotwork corners
 local FILTERS = 30           -- height of the filter bar above the group list
 local LIST_VIEW = PANEL_HEIGHT - FILTERS - 34 -- visible height of the list, below its column titles
 local MIN_SCALE, MAX_SCALE = 0.6, 1.5
--- Bundled fonts, both under the SIL Open Font License (see Media\\Fonts).
-local FONT = "Interface\\AddOns\\RaidGearCheck\\Media\\Fonts\\Marcellus-Regular.ttf"
-local TITLE_FONT = "Interface\\AddOns\\RaidGearCheck\\Media\\Fonts\\MacondoSwashCaps-Regular.ttf"
-local NUMBER_FONT = "Fonts\\FRIZQT__.TTF" -- the game's own: the bundled font's 1 looks like a capital I
+local FONT = "Fonts\\FRIZQT__.TTF" -- the game's own
 local MEDIA = "Interface\\AddOns\\RaidGearCheck\\Media\\"
+local ROUNDING = 8           -- size of the corner pieces of rounded boxes
+local GLYPHS = { gear = 0, stats = 1, loot = 2, history = 3, attendance = 4, options = 5, close = 6, grip = 7 } -- places in Media\Icons
 
 local COLUMNS = { -- x offset, width
     name = { 32, 98 }, score = { 134, 52 }, level = { 196, 40 }, enchants = { 244, 74 }, need = { 324, 58 }, status = { 390, 82 },
 }
--- A two-color woodcut print: ivory paper and green ink. Panels are solid ink with ivory text.
+-- Warm near-black with thin gold lines. Color is kept for classes, item quality and warnings.
 local COLOR = {
-    paper = { 0.965, 0.953, 0.902 }, ink = { 0.043, 0.275, 0.157 },
-    window = { 0.02, 0.17, 0.095 }, panel = { 0.043, 0.275, 0.157 }, line = { 0.2, 0.46, 0.32 }, border = { 0.8, 0.86, 0.77 },
-    accent = { 0.965, 0.953, 0.902 }, text = { 0.965, 0.953, 0.902 }, dim = { 0.69, 0.81, 0.72 },
-    red = { 1, 0.6, 0.53 }, amber = { 1, 0.83, 0.45 }, green = { 0.6, 1, 0.7 },
+    base = { 0.071, 0.063, 0.051 }, panel = { 0.098, 0.088, 0.071 }, window = { 0.047, 0.041, 0.032 },
+    plate = { 0.135, 0.118, 0.092 }, lit = { 0.315, 0.232, 0.102 }, -- buttons and tabs, resting and lit
+    line = { 0.25, 0.205, 0.135 }, border = { 0.47, 0.36, 0.19 },
+    accent = { 0.96, 0.77, 0.38 }, text = { 0.93, 0.9, 0.83 }, dim = { 0.65, 0.61, 0.54 },
+    red = { 1, 0.45, 0.38 }, amber = { 1, 0.75, 0.3 }, green = { 0.48, 0.86, 0.45 },
 }
 local STATUS = {
     waiting = { "Waiting", COLOR.dim }, scanning = { "Scanning...", COLOR.accent }, done = { "Scanned", COLOR.green },
@@ -91,36 +90,79 @@ local function Fill(parent, color, alpha)
     return texture
 end
 
-local function Outline(parent, color)
-    local top, bottom = Paint(parent, "BORDER", color), Paint(parent, "BORDER", color)
-    top:SetPoint("TOPLEFT", 0, 0)
-    top:SetPoint("TOPRIGHT", 0, 0)
-    top:SetHeight(1)
-    bottom:SetPoint("BOTTOMLEFT", 0, 0)
-    bottom:SetPoint("BOTTOMRIGHT", 0, 0)
-    bottom:SetHeight(1)
-    local left, right = Paint(parent, "BORDER", color), Paint(parent, "BORDER", color)
-    left:SetPoint("TOPLEFT", 0, 0)
-    left:SetPoint("BOTTOMLEFT", 0, 0)
-    left:SetWidth(1)
-    right:SetPoint("TOPRIGHT", 0, 0)
-    right:SetPoint("BOTTOMRIGHT", 0, 0)
-    right:SetWidth(1)
+local CORNERS = { -- point, and which way round the corner picture goes
+    { "TOPLEFT", 0, 1, 0, 1 }, { "TOPRIGHT", 1, 0, 0, 1 }, { "BOTTOMLEFT", 0, 1, 1, 0 }, { "BOTTOMRIGHT", 1, 0, 1, 0 },
+}
+
+-- A rounded box over the whole frame, made of corner pictures and plain strips. ring: only its 1 pixel outline.
+-- openBottom: runs straight down and has no line there, like a tab standing on its page.
+local function Round(parent, layer, color, ring, openBottom)
+    local box, pieces, corners = {}, {}, openBottom and 2 or 4
+    for i = 1, corners do
+        local place = CORNERS[i]
+        local corner = parent:CreateTexture(nil, layer)
+        corner:SetTexture(MEDIA .. (ring and "Ring" or "Round"))
+        corner:SetTexCoord(place[2], place[3], place[4], place[5])
+        corner:SetSize(ROUNDING, ROUNDING)
+        corner:SetPoint(place[1], 0, 0)
+        pieces[i] = corner
+    end
+    local r, low = ROUNDING, openBottom and 0 or ROUNDING
+    local strips
+    if ring then
+        strips = {
+            { "TOPLEFT", r, 0, "TOPRIGHT", -r, 0, "SetHeight" }, { "TOPLEFT", 0, -r, "BOTTOMLEFT", 0, low, "SetWidth" },
+            { "TOPRIGHT", 0, -r, "BOTTOMRIGHT", 0, low, "SetWidth" },
+        }
+        if not openBottom then strips[4] = { "BOTTOMLEFT", r, 0, "BOTTOMRIGHT", -r, 0, "SetHeight" } end
+    else
+        strips = {
+            { "TOPLEFT", r, 0, "BOTTOMRIGHT", -r, 0 }, { "TOPLEFT", 0, -r, "BOTTOMLEFT", 0, low, "SetWidth", r },
+            { "TOPRIGHT", 0, -r, "BOTTOMRIGHT", 0, low, "SetWidth", r },
+        }
+    end
+    for _, place in ipairs(strips) do
+        local strip = Paint(parent, layer, color)
+        strip:SetPoint(place[1], place[2], place[3])
+        strip:SetPoint(place[4], place[5], place[6])
+        if place[7] then strip[place[7]](strip, place[8] or 1) end
+        pieces[#pieces + 1] = strip
+    end
+    function box:SetColor(new)
+        for i, piece in ipairs(pieces) do
+            if i <= corners then piece:SetVertexColor(new[1], new[2], new[3]) else piece:SetColorTexture(new[1], new[2], new[3], 1) end
+        end
+    end
+    function box:SetShown(shown)
+        for _, piece in ipairs(pieces) do piece:SetShown(shown) end
+    end
+    box:SetColor(color)
+    return box
 end
 
--- A solid ink panel with a fine second line around it, like a printed frame.
-local function InkPanel(frame)
-    Fill(frame, COLOR.panel)
-    local edges = {
-        { "TOPLEFT", -4, 4, "TOPRIGHT", 4, 4, "SetHeight" }, { "BOTTOMLEFT", -4, -4, "BOTTOMRIGHT", 4, -4, "SetHeight" },
-        { "TOPLEFT", -4, 4, "BOTTOMLEFT", -4, -4, "SetWidth" }, { "TOPRIGHT", 4, 4, "BOTTOMRIGHT", 4, -4, "SetWidth" },
-    }
-    for _, edge in ipairs(edges) do
-        local line = Paint(frame, "BORDER", COLOR.ink)
-        line:SetPoint(edge[1], edge[2], edge[3])
-        line:SetPoint(edge[4], edge[5], edge[6])
-        line[edge[7]](line, 1)
-    end
+local function Panel(frame)
+    Round(frame, "BACKGROUND", COLOR.panel)
+    Round(frame, "BORDER", COLOR.line, true)
+end
+
+-- A gold light falling from the top edge.
+local function Shade(parent, height)
+    local shade = parent:CreateTexture(nil, "ARTWORK", nil, -1)
+    shade:SetTexture(MEDIA .. "Shade")
+    shade:SetVertexColor(COLOR.accent[1], COLOR.accent[2], COLOR.accent[3], 0.28)
+    shade:SetPoint("TOPLEFT", 1, -1)
+    shade:SetPoint("TOPRIGHT", -1, -1)
+    shade:SetHeight(height)
+    return shade
+end
+
+local function Glyph(parent, name, size)
+    local glyph = parent:CreateTexture(nil, "ARTWORK")
+    glyph:SetTexture(MEDIA .. "Icons")
+    glyph:SetTexCoord(GLYPHS[name] / 8, (GLYPHS[name] + 1) / 8, 0, 1)
+    glyph:SetSize(size, size)
+    glyph:SetVertexColor(COLOR.accent[1], COLOR.accent[2], COLOR.accent[3])
+    return glyph
 end
 
 local function Art(parent, layer, file, width, height, left, right, top, bottom)
@@ -135,7 +177,6 @@ local function Text(parent, size, color, width)
     local text = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     text:SetFont(FONT, size, "")
     text:SetTextColor(color[1], color[2], color[3])
-    text:SetShadowOffset(0, 0) -- flat, like print
     text:SetJustifyH("LEFT")
     text:SetWordWrap(false)
     if width then text:SetWidth(width) end
@@ -146,7 +187,7 @@ local function SetColor(text, color) text:SetTextColor(color[1], color[2], color
 
 local function ClassColor(class)
     local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-    if color then return { color.r * 0.8 + 0.2, color.g * 0.8 + 0.2, color.b * 0.8 + 0.2 } end -- a little lighter, for the green panels
+    if color then return { color.r * 0.8 + 0.2, color.g * 0.8 + 0.2, color.b * 0.8 + 0.2 } end -- a little lighter, for the dark panels
     return COLOR.text
 end
 
@@ -168,8 +209,8 @@ end
 local function QualityColor(quality)
     local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
     if not (color and color.r) then return COLOR.text end
-    -- Mixed with some white: the game's blue and purple are hard to read on green.
-    return { color.r * 0.58 + 0.42, color.g * 0.58 + 0.42, color.b * 0.58 + 0.42 }
+    -- Mixed with some white: the game's blue and purple are hard to read on a dark ground.
+    return { color.r * 0.8 + 0.2, color.g * 0.8 + 0.2, color.b * 0.8 + 0.2 }
 end
 
 -- One color per 200 points, as other gear score addons do: grey, white, green, blue, purple, orange.
@@ -180,18 +221,23 @@ local function HideTooltip()
     GameTooltip:Hide()
 end
 
-local function FlatButton(label, width, x, onClick, primary)
-    local button = CreateFrame("Button", nil, window)
-    button:SetSize(width, 26)
-    button:SetPoint("BOTTOMRIGHT", x, FOOT)
-    Fill(button, primary and COLOR.ink or COLOR.paper)
-    Outline(button, COLOR.ink)
-    local hover = Paint(button, "HIGHLIGHT", primary and COLOR.paper or COLOR.ink, 0.15)
-    hover:SetAllPoints()
-    local text = Text(button, 14, primary and COLOR.paper or COLOR.ink)
-    text:SetPoint("CENTER", 0, 0)
-    text:SetText(label)
+-- A dark plate with a gold edge; the caller places it. primary: lit, for the main action.
+local function Plate(parent, label, width, height, onClick, primary)
+    local button = CreateFrame("Button", nil, parent)
+    button:SetSize(width, height)
+    button.fill = Round(button, "BACKGROUND", primary and COLOR.lit or COLOR.plate)
+    button.ring = Round(button, "BORDER", primary and COLOR.accent or COLOR.border, true)
+    if primary then Shade(button, height - 2) end
+    local hover = Paint(button, "HIGHLIGHT", COLOR.accent, 0.14)
+    hover:SetPoint("TOPLEFT", 1, -1)
+    hover:SetPoint("BOTTOMRIGHT", -1, 1)
+    if label then
+        button.text = Text(button, 12, COLOR.accent)
+        button.text:SetPoint("CENTER", 0, 0)
+        button.text:SetText(label)
+    end
     button:SetScript("OnClick", onClick)
+    return button
 end
 
 -- A scrolling area at the left edge of a panel, with a slim scroll bar at the right that shows when needed.
@@ -206,11 +252,11 @@ local function ScrollArea(panel, top, width, height, step)
 
     local slider = CreateFrame("Slider", nil, panel)
     slider:SetOrientation("VERTICAL")
-    slider:SetPoint("TOPRIGHT", -2, -top)
-    slider:SetSize(5, height)
+    slider:SetPoint("TOPRIGHT", -3, -top)
+    slider:SetSize(4, height)
     Fill(slider, COLOR.window)
-    local thumb = Paint(slider, "ARTWORK", COLOR.accent, 0.7)
-    thumb:SetSize(5, 60)
+    local thumb = Paint(slider, "ARTWORK", COLOR.border)
+    thumb:SetSize(4, 60)
     slider:SetThumbTexture(thumb)
     slider:SetMinMaxValues(0, 0)
     slider:SetValueStep(1)
@@ -243,7 +289,7 @@ local function Sorter(id, values)
         local key, reversed = Choice()
         for name, title in pairs(titles) do
             local active = name == key
-            SetColor(title.text, active and COLOR.text or COLOR.dim)
+            SetColor(title.text, active and COLOR.accent or COLOR.dim)
             local width = title.text:GetStringWidth()
             local x = title.centered and (title.width + width) / 2 + 2 or width + 5
             for i, line in ipairs(title.arrow) do
@@ -260,7 +306,7 @@ local function Sorter(id, values)
         title:SetSize(width, 22)
         title:SetPoint("TOPLEFT", x, -(top - 4))
         Paint(title, "HIGHLIGHT", COLOR.accent, 0.12):SetAllPoints()
-        title.text = Text(title, 13, COLOR.dim, not centered and width or nil)
+        title.text = Text(title, 12, COLOR.dim, not centered and width or nil)
         title.text:SetPoint(centered and "CENTER" or "LEFT", 0, 0)
         title.text:SetText(label)
         title.width, title.centered, title.arrow = width, centered, {}
@@ -304,8 +350,8 @@ end
 
 -- For the other tabs.
 ns.ui = {
-    Paint = Paint, Fill = Fill, InkPanel = InkPanel, Text = Text, ClassColor = ClassColor, ClassIcon = ClassIcon, SetClass = SetClass, QualityColor = QualityColor,
-    GetIcon = GetIcon, COLOR = COLOR, NUMBER_FONT = NUMBER_FONT, TITLE_FONT = TITLE_FONT,
+    Paint = Paint, Fill = Fill, Panel = Panel, Plate = Plate, Text = Text, ClassColor = ClassColor, ClassIcon = ClassIcon, SetClass = SetClass, QualityColor = QualityColor,
+    GetIcon = GetIcon, COLOR = COLOR, FONT = FONT, MEDIA = MEDIA,
     ScrollArea = ScrollArea, Sorter = Sorter, PANEL_TOP = PANEL_TOP, PANEL_HEIGHT = PANEL_HEIGHT,
     PANEL_WIDTH = WIDTH - 2 * SIDE, SIDE = SIDE,
 }
@@ -347,18 +393,10 @@ end
 -- The handle in the bottom right corner: the top left corner stays where it is while you drag.
 local function CreateGrip(parent)
     local grip = CreateFrame("Button", nil, parent)
-    grip:SetSize(20, 20)
-    grip:SetPoint("BOTTOMRIGHT", -3, 3)
-    Fill(grip, COLOR.paper)
-    Outline(grip, COLOR.ink)
-    Paint(grip, "HIGHLIGHT", COLOR.ink, 0.25):SetAllPoints()
-    for column = 1, 3 do
-        for row = 1, column do
-            local dot = Paint(grip, "ARTWORK", COLOR.ink)
-            dot:SetSize(3, 3)
-            dot:SetPoint("BOTTOMRIGHT", -(4 + (3 - column) * 5), 4 + (row - 1) * 5)
-        end
-    end
+    grip:SetSize(18, 18)
+    grip:SetPoint("BOTTOMRIGHT", -1, 1)
+    Glyph(grip, "grip", 11):SetPoint("BOTTOMRIGHT", -4, 4)
+    Paint(grip, "HIGHLIGHT", COLOR.accent, 0.15):SetAllPoints()
     local left, top, start, startScale
     local function Reach() -- how far the cursor is from the top left corner, as a scale
         local x, y = GetCursorPosition()
@@ -424,9 +462,9 @@ local function CreateStatsView(panel)
     for i = 1, 2 * STAT_ROWS do
         local column, row = i <= STAT_ROWS and 0 or 1, (i - 1) % STAT_ROWS
         local x, y = 11 + column * 188, -4 - row * STAT_ROW_HEIGHT
-        local name, value = Text(statsView, 13, COLOR.dim, 128), Text(statsView, 12, COLOR.text, 48)
+        local name, value = Text(statsView, 12, COLOR.dim, 128), Text(statsView, 12, COLOR.text, 48)
         name:SetPoint("TOPLEFT", x, y)
-        value:SetFont(NUMBER_FONT, 11, "")
+        value:SetFont(FONT, 11, "")
         value:SetJustifyH("RIGHT")
         value:SetPoint("TOPLEFT", x + 126, y - 1)
         statTexts[i] = { name = name, value = value }
@@ -435,15 +473,15 @@ local function CreateStatsView(panel)
     local rule = Paint(statsView, "ARTWORK", COLOR.line)
     rule:SetPoint("TOPLEFT", 11, -top)
     rule:SetSize(GEAR_WIDTH - 24, 1)
-    local heading = Text(statsView, 13, COLOR.accent)
+    local heading = Text(statsView, 12, COLOR.accent)
     heading:SetPoint("TOPLEFT", 11, -top - 8)
     heading:SetText("Resistances")
     for i, name in ipairs(ns.RESISTANCES) do
         local x = 11 + (i - 1) * 73
-        local label, value = Text(statsView, 12, COLOR.dim, 70), Text(statsView, 14, COLOR.text, 70)
+        local label, value = Text(statsView, 12, COLOR.dim, 70), Text(statsView, 13, COLOR.text, 70)
         label:SetPoint("TOPLEFT", x, -top - 30)
         label:SetText(ns.RESISTANCE_NAMES[name])
-        value:SetFont(NUMBER_FONT, 14, "")
+        value:SetFont(FONT, 14, "")
         value:SetPoint("TOPLEFT", x, -top - 46)
         resistTexts[name] = value
     end
@@ -480,16 +518,15 @@ local function CreateGearPanel()
     local panel = CreateFrame("Frame", nil, window)
     panel:SetSize(GEAR_WIDTH, PANEL_HEIGHT)
     panel:SetPoint("TOPRIGHT", -SIDE, -PANEL_TOP)
-    InkPanel(panel)
+    Panel(panel)
     gearAccent = Paint(panel, "ARTWORK", COLOR.accent)
-    gearAccent:SetPoint("TOPLEFT", 0, 0)
-    gearAccent:SetSize(GEAR_WIDTH, 2)
+    gearAccent:SetPoint("TOPLEFT", 8, 0)
+    gearAccent:SetSize(GEAR_WIDTH - 16, 2)
 
     gearClass = ClassIcon(panel, 22, 0)
     gearClass:ClearAllPoints()
     gearClass:SetPoint("TOPLEFT", 12, -9)
-    gearTitle = Text(panel, 22, COLOR.text, 230)
-    gearTitle:SetFont(TITLE_FONT, 22, "")
+    gearTitle = Text(panel, 18, COLOR.text, 230)
     gearRole = CreateFrame("Button", nil, panel)
     gearRole:SetSize(104, 18)
     gearRole:SetPoint("TOPRIGHT", -8, -32)
@@ -501,29 +538,22 @@ local function CreateGearPanel()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Role, for the filters and the loot advice", 1, 1, 1)
         GameTooltip:AddLine(ns.db.roles[self.member.guid] and ROLE_SOURCE.you .. " Click to change."
-            or (ROLE_SOURCE[select(2, RoleOf(self.member)) or ""] or "Not known yet.") .. " Click to change.", 0.7, 0.8, 0.7)
+            or (ROLE_SOURCE[select(2, RoleOf(self.member)) or ""] or "Not known yet.") .. " Click to change.", 0.75, 0.7, 0.6)
         GameTooltip:Show()
     end)
     gearRole:SetScript("OnLeave", HideTooltip)
-    gearScore = Text(panel, 22, COLOR.text)
-    gearScore:SetFont(NUMBER_FONT, 20, "")
+    gearScore = Text(panel, 20, COLOR.text)
     gearScore:SetPoint("TOPRIGHT", -12, -9)
     gearStats = Text(panel, 12, COLOR.dim, GEAR_WIDTH - 130)
-    gearStats:SetFont(NUMBER_FONT, 11, "")
+    gearStats:SetFont(FONT, 11, "")
     gearStats:SetPoint("TOPLEFT", 12, -35)
-    gearUpgrades = Text(panel, 13, COLOR.amber, GEAR_WIDTH - 82)
+    gearUpgrades = Text(panel, 12, COLOR.amber, GEAR_WIDTH - 82)
     gearUpgrades:SetPoint("TOPLEFT", 12, -52)
-    statsButton = CreateFrame("Button", nil, panel)
-    statsButton:SetSize(52, 18)
-    statsButton:SetPoint("TOPRIGHT", -8, -52)
-    Fill(statsButton, COLOR.accent)
-    Paint(statsButton, "HIGHLIGHT", COLOR.ink, 0.2):SetAllPoints()
-    statsButton.text = Text(statsButton, 13, COLOR.ink)
-    statsButton.text:SetPoint("CENTER", 0, 0)
-    statsButton:SetScript("OnClick", function()
+    statsButton = Plate(panel, "Stats", 52, 19, function()
         showStats = not showStats
         Refresh()
     end)
+    statsButton:SetPoint("TOPRIGHT", -8, -51)
     CreateStatsView(panel)
 
     for i, slot in ipairs(ns.SLOTS) do
@@ -542,10 +572,10 @@ local function CreateGearPanel()
         local slotName = Text(row, 12, COLOR.dim, 66)
         slotName:SetPoint("LEFT", 36, 0)
         slotName:SetText(ns.SLOT_NAMES[slot])
-        row.item = Text(row, 13, COLOR.text, 170)
+        row.item = Text(row, 12, COLOR.text, 170)
         row.item:SetPoint("LEFT", 102, 0)
-        row.level = Text(row, 13, COLOR.text, 24)
-        row.level:SetFont(NUMBER_FONT, 11, "")
+        row.level = Text(row, 12, COLOR.text, 24)
+        row.level:SetFont(FONT, 11, "")
         row.level:SetPoint("LEFT", 274, 0)
         row.note = Text(row, 11, COLOR.red, 86)
         row.note:SetPoint("LEFT", 300, 0)
@@ -566,7 +596,7 @@ local function RefreshGear(entry)
     gearTitle:SetText(entry and entry.member.name or "No player selected")
     SetClass(gearClass, entry and entry.member.class)
     gearTitle:ClearAllPoints()
-    gearTitle:SetPoint("TOPLEFT", gearClass:IsShown() and 41 or 12, -8)
+    gearTitle:SetPoint("TOPLEFT", gearClass:IsShown() and 41 or 12, -11)
     gearRole:SetShown(entry ~= nil)
     if entry then
         gearRole.member = entry.member
@@ -630,14 +660,13 @@ local function FilterButton(panel, x, width, set, key, name)
     local button = CreateFrame("Button", nil, panel)
     button:SetSize(width, 22)
     button:SetPoint("TOPLEFT", x, -6)
-    button.on = Paint(button, "BACKGROUND", COLOR.accent)
-    button.on:SetAllPoints()
+    button.on = Round(button, "BACKGROUND", COLOR.lit)
     button.set, button.key = set, key
     if set == classFilter then
         button.icon = ClassIcon(button, 18, 2)
         SetClass(button.icon, key)
     else
-        button.text = Text(button, 13, COLOR.dim)
+        button.text = Text(button, 12, COLOR.dim)
         button.text:SetPoint("CENTER", 0, 0)
         button.text:SetText(name)
     end
@@ -658,7 +687,7 @@ local function FilterButton(panel, x, width, set, key, name)
         end
         GameTooltip:SetOwner(button, "ANCHOR_TOP")
         GameTooltip:AddLine(("%s: %d in the group"):format(set and name or "Everyone", count), 1, 1, 1)
-        if set == roleFilter then GameTooltip:AddLine("Set someone's role at the top right of their gear.", 0.7, 0.8, 0.7) end
+        if set == roleFilter then GameTooltip:AddLine("Set someone's role at the top right of their gear.", 0.75, 0.7, 0.6) end
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", HideTooltip)
@@ -681,7 +710,7 @@ local function RefreshFilters()
         if button.set then on = button.set[button.key] or false else on = not filtering end
         button.on:SetShown(on)
         if button.icon then button.icon:SetAlpha((on or not next(classFilter)) and 1 or 0.4) end
-        if button.text then SetColor(button.text, on and COLOR.ink or COLOR.dim) end
+        if button.text then SetColor(button.text, on and COLOR.accent or COLOR.dim) end
     end
 end
 
@@ -708,7 +737,7 @@ local function GetRow(index)
     row.class:SetSize(3, ROW_HEIGHT - 6)
     row.icon = ClassIcon(row, 18, 9)
     for column, place in pairs(COLUMNS) do
-        row[column] = Text(row, 13, COLOR.text, place[2])
+        row[column] = Text(row, 12, COLOR.text, place[2])
         row[column]:SetPoint("LEFT", place[1], column == "score" and 2 or 0)
     end
     -- Score bar: this player's score next to the best in the group.
@@ -721,7 +750,7 @@ local function GetRow(index)
     row.tag = Paint(row, "BORDER", COLOR.accent, 0.18)
     row.tag:SetPoint("LEFT", COLUMNS.need[1], 0)
     row.tag:SetSize(COLUMNS.need[2], 17)
-    for _, column in ipairs({ "score", "level", "enchants" }) do row[column]:SetFont(NUMBER_FONT, 12, "") end
+    for _, column in ipairs({ "score", "level", "enchants" }) do row[column]:SetFont(FONT, 12, "") end
     row.need:SetFont(FONT, 12, "")
     row.need:SetJustifyH("CENTER")
     row:SetScript("OnClick", function(self)
@@ -808,7 +837,7 @@ local function CreateListPanel()
     local panel = CreateFrame("Frame", nil, window)
     panel:SetSize(LIST_WIDTH, PANEL_HEIGHT)
     panel:SetPoint("TOPLEFT", SIDE, -PANEL_TOP)
-    InkPanel(panel)
+    Panel(panel)
 
     CreateFilters(panel)
     local titles = { name = "Player", score = "Score", level = "iLvl", enchants = "No enchant", need = "Need", status = "Status" }
@@ -818,7 +847,7 @@ local function CreateListPanel()
     local rule = Paint(panel, "ARTWORK", COLOR.border)
     rule:SetPoint("TOPLEFT", 1, -(FILTERS + 30))
     rule:SetSize(LIST_WIDTH - 2, 1)
-    emptyText = Text(panel, 14, COLOR.dim)
+    emptyText = Text(panel, 13, COLOR.dim)
     emptyText:SetPoint("TOPLEFT", 14, -(FILTERS + 42))
     emptyText:SetText("Nobody matches these filters. Click All to show everyone.")
 
@@ -833,30 +862,57 @@ local function SelectTab(key)
     if key ~= "options" then lastTab, ns.db.tab = key, key end
     HideTooltip()
     for name, tab in pairs(tabs) do
-        tab.active:SetShown(name == key)
-        SetColor(tab.label, name == key and COLOR.paper or COLOR.ink)
+        tab:SetLit(name == key)
         for _, panel in ipairs(panels[name]) do panel:SetShown(name == key) end
     end
     Refresh()
 end
 
-local function CreateTab(key, label, height, point, x, y)
+-- A tab that stands on the line above the panels. The open one is lit and covers the line.
+local function CreateTab(key, label, x, width)
     local tab = CreateFrame("Button", nil, window)
-    tab:SetSize(TAB_WIDTH, height)
-    tab:SetPoint(point, x, y)
-    Fill(tab, COLOR.paper)
-    Outline(tab, COLOR.ink)
-    Paint(tab, "HIGHLIGHT", COLOR.line, 0.2):SetAllPoints()
-    tab.active = Paint(tab, "ARTWORK", COLOR.ink) -- the open tab is printed solid
-    tab.active:SetAllPoints()
-    tab.label = Text(tab, 14, COLOR.ink)
-    tab.label:SetPoint("CENTER", 0, 0)
-    tab.label:SetText(label)
-    tab:SetScript("OnClick", function()
-        if key == "options" and currentTab == key then key = lastTab end -- a second click closes the options
-        SelectTab(key)
-    end)
+    tab.key = key
+    tab:SetSize(width, TAB_HEIGHT)
+    tab:SetPoint("TOPLEFT", x, -TAB_TOP)
+    local fill = Round(tab, "BACKGROUND", COLOR.panel, false, true)
+    local ring = Round(tab, "BORDER", COLOR.line, true, true)
+    local shade = Shade(tab, TAB_HEIGHT - 4)
+    local hover = Paint(tab, "HIGHLIGHT", COLOR.accent, 0.08)
+    hover:SetPoint("TOPLEFT", 1, -1)
+    hover:SetPoint("BOTTOMRIGHT", -1, 1)
+    local foot = Paint(tab, "ARTWORK", COLOR.border) -- the line runs on below the closed tabs
+    foot:SetPoint("BOTTOMLEFT", 0, 0)
+    foot:SetSize(width, 1)
+    local glyph = Glyph(tab, key, 15)
+    glyph:SetPoint("LEFT", 12, 0)
+    local text = Text(tab, 13, COLOR.text)
+    text:SetPoint("LEFT", 34, 0)
+    text:SetText(label)
+    function tab:SetLit(lit)
+        fill:SetColor(lit and COLOR.lit or COLOR.panel)
+        ring:SetColor(lit and COLOR.accent or COLOR.line)
+        shade:SetShown(lit)
+        foot:SetShown(not lit)
+        SetColor(text, lit and COLOR.accent or COLOR.dim)
+        local color = lit and COLOR.accent or COLOR.border
+        glyph:SetVertexColor(color[1], color[2], color[3])
+    end
+    tab:SetScript("OnClick", function() SelectTab(key) end)
     tabs[key] = tab
+end
+
+-- One of the square buttons in the banner.
+local function BannerButton(glyph, x, tooltip, onClick)
+    local button = Plate(window, nil, 28, 26, onClick)
+    button:SetPoint("TOPRIGHT", x, -12)
+    Glyph(button, glyph, 14):SetPoint("CENTER", 0, 0)
+    button:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(button, "ANCHOR_TOP")
+        GameTooltip:AddLine(tooltip, 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", HideTooltip)
+    return button
 end
 
 ---------------------------------------------------------------- window
@@ -868,7 +924,7 @@ local function CreateWindow()
     PlaceWindow()
     window:SetFrameStrata("HIGH")
     window:SetClampedToScreen(true)
-    Fill(window, COLOR.paper)
+    Round(window, "BACKGROUND", COLOR.base)
     window:EnableMouse(true)
     window:SetMovable(true)
     window:RegisterForDrag("LeftButton")
@@ -881,62 +937,33 @@ local function CreateWindow()
     end)
     tinsert(UISpecialFrames, "RaidGearCheckFrame") -- Escape closes it
 
-    Art(window, "BORDER", "Header", WIDTH, HEADER, 0, 1896 / 2048, 0, 328 / 512):SetPoint("TOPLEFT", 0, 0)
-
-    local title = Text(window, 40, COLOR.ink)
-    title:SetFont(TITLE_FONT, 40, "")
-    title:SetPoint("TOP", 0, -25)
+    -- The banner: a painting that fades into the dark at the left, where the emblem and the title are.
+    Art(window, "BORDER", "Header", WIDTH, HEADER, 0, 1824 / 2048, 0, 192 / 256):SetPoint("TOPLEFT", 0, 0)
+    Round(window, "ARTWORK", COLOR.border, true)
+    Art(window, "ARTWORK", "Icon", 60, 60, 0, 1, 0, 1):SetPoint("TOPLEFT", SIDE, -18)
+    local title = Text(window, 24, { 1, 0.93, 0.79 })
+    title:SetPoint("TOPLEFT", SIDE + 72, -25)
     title:SetText("Raid Gear Check")
-    summary = Text(window, 14, COLOR.ink)
-    summary:SetPoint("TOP", 0, -68)
+    summary = Text(window, 12, COLOR.accent)
+    summary:SetPoint("TOPLEFT", SIDE + 73, -55)
 
-    -- The printed frame: a heavy and a fine line, knotwork corners, and vines beside the panels.
-    local trim = CreateFrame("Frame", nil, window)
-    trim:SetAllPoints()
-    for _, line in ipairs({ { 5, 3, 0 }, { 11, 1, CORNER } }) do
-        local inset, thick, gap = line[1], line[2], math.max(line[1], line[3])
-        for _, edge in ipairs({ "TOP", "BOTTOM" }) do
-            local y = edge == "TOP" and -inset or inset
-            local rule = Paint(trim, "BORDER", COLOR.ink)
-            rule:SetPoint(edge, 0, y)
-            rule:SetSize(WIDTH - 2 * gap, thick)
-        end
-        for _, edge in ipairs({ "LEFT", "RIGHT" }) do
-            local rule = Paint(trim, "BORDER", COLOR.ink)
-            rule:SetPoint(edge, edge == "LEFT" and inset or -inset, 0)
-            rule:SetSize(thick, HEIGHT - 2 * gap)
-        end
+    BannerButton("close", -12, "Close", function() window:Hide() end)
+    local options = BannerButton("options", -46, "Options", function()
+        SelectTab(currentTab == "options" and lastTab or "options") -- a second click closes them
+    end)
+    options.key = "options"
+    function options:SetLit(lit)
+        options.fill:SetColor(lit and COLOR.lit or COLOR.plate)
+        options.ring:SetColor(lit and COLOR.accent or COLOR.border)
     end
-    Art(trim, "ARTWORK", "Corner", CORNER, CORNER, 0, 1, 0, 1):SetPoint("TOPLEFT", 0, 0)
-    Art(trim, "ARTWORK", "Corner", CORNER, CORNER, 1, 0, 0, 1):SetPoint("TOPRIGHT", 0, 0)
-    Art(trim, "ARTWORK", "Corner", CORNER, CORNER, 0, 1, 1, 0):SetPoint("BOTTOMLEFT", 0, 0)
-    Art(trim, "ARTWORK", "Corner", CORNER, CORNER, 1, 0, 1, 0):SetPoint("BOTTOMRIGHT", 0, 0)
-    Art(trim, "ARTWORK", "Vine", 18, PANEL_HEIGHT, 0, 0.75, 0, 840 / 1024):SetPoint("TOPLEFT", 13, -PANEL_TOP)
-    Art(trim, "ARTWORK", "Vine", 18, PANEL_HEIGHT, 0.75, 0, 0, 840 / 1024):SetPoint("TOPRIGHT", -13, -PANEL_TOP)
+    tabs.options = options
+    CreateGrip(window)
 
-    local close = CreateFrame("Button", nil, trim) -- above the frame lines
-    close:SetSize(24, 24)
-    close:SetPoint("TOPRIGHT", -SIDE, -20)
-    Fill(close, COLOR.paper)
-    Outline(close, COLOR.ink)
-    Paint(close, "HIGHLIGHT", COLOR.ink, 0.25):SetAllPoints()
-    local cross = Text(close, 15, COLOR.ink)
-    cross:SetPoint("CENTER", 0, 0)
-    cross:SetText("X")
-    close:SetScript("OnClick", function() window:Hide() end)
-
-    CreateGrip(trim)
-
-    local banner = CreateFrame("Frame", nil, window)
-    local bannerLeft = SIDE + 5 * (TAB_WIDTH + 6) + 6 -- right of the tabs
-    banner:SetPoint("TOPLEFT", bannerLeft, -(HEADER + 6))
-    banner:SetSize(WIDTH - SIDE - bannerLeft, 30)
-    Fill(banner, COLOR.panel)
-    needBar = Paint(banner, "ARTWORK", COLOR.accent)
-    needBar:SetPoint("TOPLEFT", 0, 0)
-    needBar:SetSize(3, 30)
-    needLine = Text(banner, 14, COLOR.text, WIDTH - SIDE - bannerLeft - 24)
-    needLine:SetPoint("LEFT", 14, 0)
+    needBar = Paint(window, "ARTWORK", COLOR.accent)
+    needBar:SetPoint("BOTTOMLEFT", SIDE + 1, FOOT + 5)
+    needBar:SetSize(3, 16)
+    needLine = Text(window, 13, COLOR.text, WIDTH - 2 * SIDE - 250)
+    needLine:SetPoint("BOTTOMLEFT", SIDE + 13, FOOT + 6)
 
     panels.gear = { CreateListPanel(), CreateGearPanel() }
     panels.stats = { ns.CreateStatsPanel(window) }
@@ -944,16 +971,20 @@ local function CreateWindow()
     panels.history = { ns.CreateHistoryPanels(window) }
     panels.attendance = { ns.CreateAttendancePanel(window) }
     panels.options = { ns.CreateOptionsPanel(window) }
-    for i, tab in ipairs({
-        { "gear", "Gear" }, { "stats", "Stats" }, { "loot", "Loot" }, { "history", "History" }, { "attendance", "Attendance" },
+    local line = Paint(window, "BORDER", COLOR.border)
+    line:SetPoint("TOPLEFT", SIDE, -(TAB_TOP + TAB_HEIGHT - 1))
+    line:SetSize(WIDTH - 2 * SIDE, 1)
+    local x = SIDE + 8
+    for _, tab in ipairs({
+        { "gear", "Gear", 80 }, { "stats", "Stats", 84 }, { "loot", "Loot", 80 }, { "history", "History", 96 }, { "attendance", "Attendance", 122 },
     }) do
-        CreateTab(tab[1], tab[2], 30, "TOPLEFT", SIDE + (i - 1) * (TAB_WIDTH + 6), -(HEADER + 6))
+        CreateTab(tab[1], tab[2], x, tab[3])
+        x = x + tab[3] + 4
     end
-    CreateTab("options", "Options", 26, "BOTTOMLEFT", SIDE, FOOT)
     SelectTab(panels[ns.db.tab] and ns.db.tab or "gear")
 
-    FlatButton("Report to chat", 116, -SIDE - 98, ns.Report)
-    FlatButton("Rescan", 90, -SIDE, ns.Rescan, true)
+    Plate(window, "Report to chat", 116, 26, ns.Report):SetPoint("BOTTOMRIGHT", -SIDE - 98, FOOT)
+    Plate(window, "Rescan", 90, 26, ns.Rescan, true):SetPoint("BOTTOMRIGHT", -SIDE, FOOT)
 
     window:SetScript("OnShow", function()
         selected = selected or ns.Plain(UnitGUID("player"))

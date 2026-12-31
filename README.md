@@ -22,7 +22,7 @@ Scanning works in dungeons and raids. History and attendance record raids only. 
 
 Use the class icons and the Tank, Healer and Damage buttons above the group list to show only some players. Roles come from the group, or else from the gear they wear; if someone's is wrong, click the role at the top right of their gear to change it.
 
-Drag the bottom right corner to resize the window. Its size, position, tab and sorting are remembered.
+The cog at the top right opens the options. Drag the bottom right corner to resize the window. Its size, position, tab and sorting are remembered.
 
 Click a column title to sort by it, again to reverse it, and a third time to go back to the normal order.
 
@@ -43,7 +43,3 @@ Every stat has a rough worth for each class and role. A gain of +2.3% means the 
 | `/rgc alerts` | Turns the chat line for dropped upgrades on or off (only you see it) |
 | `/rgc minimap` | Shows or hides the minimap button |
 | `/rgc min 55` | Marks items below item level 55 (0 turns it off) |
-
-## Fonts
-
-Macondo Swash Caps and Marcellus are included under the SIL Open Font License. The license texts are in `RaidGearCheck/Media/Fonts`.
