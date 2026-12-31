@@ -4,7 +4,7 @@ local ui, COLOR = ns.ui, ns.ui.COLOR
 
 local LIST_WIDTH, GAP = 334, 12
 local DETAIL_WIDTH = ui.PANEL_WIDTH - LIST_WIDTH - GAP
-local ROW_HEIGHT = 26
+local ROW_HEIGHT = 28
 local LIST_TOP, DETAIL_TOP = 32, 82
 local TOOLTIP_WINS = 12
 
@@ -116,13 +116,7 @@ local function DetailRow(index)
     local row = detail.rows[index]
     if row then return row end
     row = NewRow(detail.content, index, DETAIL_WIDTH - 10)
-    row.border = ui.Paint(row, "BORDER", COLOR.line)
-    row.border:SetPoint("LEFT", 12, 0)
-    row.border:SetSize(20, 20)
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetPoint("LEFT", 13, 0)
-    row.icon:SetSize(18, 18)
-    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    ui.ItemIcon(row, 10, 24)
     row.winnerClass, row.playerClass = ui.ClassIcon(row, 18, 276), ui.ClassIcon(row, 18, 12)
     row.raid, row.totals = {}, {} -- one set of texts for each view
     for column, place in pairs(RAID_COLUMNS) do
@@ -185,8 +179,7 @@ local function RefreshRaid(raid)
         row.link, row.player = entry.link, nil
         ui.SetClass(row.winnerClass, entry.class)
         ui.SetClass(row.playerClass, nil)
-        row.border:SetColorTexture(color[1], color[2], color[3], 1)
-        row.icon:SetTexture(ui.GetIcon and ui.GetIcon(entry.link) or 134400) -- 134400: question mark
+        ui.SetItemIcon(row, entry.link, color)
         SetText(row.raid.a, entry.name, color)
         SetText(row.raid.b, ShortName(entry.winner), ui.ClassColor(entry.class))
         SetText(row.raid.c, entry.boss or "-", COLOR.dim)

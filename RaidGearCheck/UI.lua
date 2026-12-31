@@ -2,12 +2,12 @@
 -- Stats tab: see StatsTab.lua. Loot tab: see Drops.lua. History and Attendance tabs: see HistoryTab.lua, AttendanceTab.lua. Options: see OptionsTab.lua.
 local _, ns = ...
 
-local WIDTH, HEIGHT, HEADER = 912, 612, 96
+local WIDTH, HEIGHT, HEADER = 912, 660, 96
 local SIDE, FOOT = 18, 12    -- margin left and right of the panels, and below the buttons
 local TAB_TOP, TAB_HEIGHT = 102, 30
-local PANEL_TOP, PANEL_HEIGHT = 142, 420
+local PANEL_TOP, PANEL_HEIGHT = 142, 468
 local LIST_WIDTH, GEAR_WIDTH = 476, 388
-local ROW_HEIGHT, GEAR_ROW_HEIGHT = 26, 20
+local ROW_HEIGHT, GEAR_ROW_HEIGHT = 26, 23
 local FILTERS = 30           -- height of the filter bar above the group list
 local LIST_VIEW = PANEL_HEIGHT - FILTERS - 34 -- visible height of the list, below its column titles
 local MIN_SCALE, MAX_SCALE = 0.6, 1.5
@@ -68,8 +68,6 @@ local currentTab, lastTab = "gear", "gear" -- lastTab: the one to go back to fro
 local classFilter, roleFilter = {}, {}      -- sets of what to show; empty shows everyone
 local filterButtons = {}
 local selected -- GUID of the player whose gear is shown
-
-local GetIcon = C_Item and C_Item.GetItemIconByID
 
 local function Age(seconds)
     if seconds < 3600 then return math.max(1, math.floor(seconds / 60)) .. "m ago" end
@@ -220,6 +218,24 @@ local function SetClass(icon, class)
     if place then icon:SetTexCoord(place[1], place[2], place[3], place[4]) end
 end
 
+-- An item's own picture with a border around it; SetItemIcon fills them in. No link: an empty square.
+local function ItemIcon(row, x, size)
+    row.border = Paint(row, "BORDER", COLOR.line)
+    row.border:SetSize(size, size)
+    row.border:SetPoint("LEFT", x, 0)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(size - 2, size - 2)
+    row.icon:SetPoint("LEFT", x + 1, 0)
+    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) -- trims the built-in icon bevel
+end
+
+local function SetItemIcon(row, link, color)
+    row.border:SetColorTexture(color[1], color[2], color[3], 1)
+    row.icon:SetShown(link ~= nil)
+    local id = link and tonumber(link:match("item:(%d+)"))
+    if link then row.icon:SetTexture(id and C_Item.GetItemIconByID(id) or 134400) end -- 134400: question mark
+end
+
 local function QualityColor(quality)
     local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
     if not (color and color.r) then return COLOR.text end
@@ -365,7 +381,7 @@ end
 -- For the other tabs.
 ns.ui = {
     Paint = Paint, Fill = Fill, Panel = Panel, Plate = Plate, Text = Text, ClassColor = ClassColor, ClassIcon = ClassIcon, SetClass = SetClass, QualityColor = QualityColor,
-    GetIcon = GetIcon, COLOR = COLOR, FONT = FONT, Title = Title, MEDIA = MEDIA,
+    ItemIcon = ItemIcon, SetItemIcon = SetItemIcon, COLOR = COLOR, FONT = FONT, Title = Title, MEDIA = MEDIA,
     ScrollArea = ScrollArea, Sorter = Sorter, PANEL_TOP = PANEL_TOP, PANEL_HEIGHT = PANEL_HEIGHT,
     PANEL_WIDTH = WIDTH - 2 * SIDE, SIDE = SIDE,
 }
@@ -576,13 +592,7 @@ local function CreateGearPanel()
         row:SetPoint("TOPLEFT", 1, -73 - (i - 1) * GEAR_ROW_HEIGHT)
         if i % 2 == 1 then Fill(row, COLOR.window, 0.45) end
         Paint(row, "HIGHLIGHT", COLOR.accent, 0.12):SetAllPoints()
-        row.border = Paint(row, "BORDER", COLOR.line)
-        row.border:SetSize(18, 18)
-        row.border:SetPoint("LEFT", 10, 0)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(16, 16)
-        row.icon:SetPoint("LEFT", 11, 0)
-        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) -- trims the built-in icon bevel
+        ItemIcon(row, 9, 21)
         local slotName = Text(row, 12, COLOR.dim, 66)
         slotName:SetPoint("LEFT", 36, 0)
         slotName:SetText(ns.SLOT_NAMES[slot])
@@ -644,9 +654,7 @@ local function RefreshGear(entry)
         local item = entry.result.items[slot]
         local color = item and QualityColor(item.quality) or COLOR.line
         row.link = item and item.link
-        row.border:SetColorTexture(color[1], color[2], color[3], 1)
-        row.icon:SetShown(item ~= nil)
-        if item then row.icon:SetTexture(GetIcon and GetIcon(item.link) or 134400) end -- 134400: question mark
+        SetItemIcon(row, row.link, color)
         row.item:SetText(item and (item.link:match("|h%[(.-)%]|h") or item.link) or "-")
         SetColor(row.item, item and color or COLOR.dim)
         row.level:SetText(item and tostring(item.level) or "")

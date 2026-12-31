@@ -8,7 +8,7 @@ local MIN_QUALITY = 2        -- uncommon (green) and better
 local MAX_DROPS = 14         -- as many as fit in the panel
 local SAME_DROP = 600        -- seconds in which the same item seen again is the same drop
 local LOAD_TRIES, LOAD_WAIT = 6, 0.5
-local TOP, ROW_HEIGHT = 32, 27
+local TOP, ROW_HEIGHT = 32, 30
 local COLUMNS = { -- x offset, width, title
     item = { 42, 260, "Item" }, player = { 340, 100, "Best for" }, gain = { 446, 100, "Gain" }, others = { 560, 300, "Also an upgrade for" },
 }
@@ -49,13 +49,7 @@ local function GetRow(index)
     row:SetPoint("TOPLEFT", 1, -TOP - (index - 1) * ROW_HEIGHT)
     if index % 2 == 1 then ui.Fill(row, COLOR.window, 0.45) end
     ui.Paint(row, "HIGHLIGHT", COLOR.accent, 0.12):SetAllPoints()
-    row.border = ui.Paint(row, "BORDER", COLOR.line)
-    row.border:SetPoint("LEFT", 12, 0)
-    row.border:SetSize(20, 20)
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetPoint("LEFT", 13, 0)
-    row.icon:SetSize(18, 18)
-    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    ui.ItemIcon(row, 10, 26)
     for column, place in pairs(COLUMNS) do
         row[column] = ui.Text(row, 13, COLOR.text, place[2])
         row[column]:SetPoint("LEFT", place[1], 0)
@@ -82,8 +76,7 @@ function ns.RefreshLoot()
         local row, drop, found, unscanned = GetRow(i), line.drop, line.found, line.unscanned
         local color = ui.QualityColor(drop.quality)
         row.link = drop.link
-        row.border:SetColorTexture(color[1], color[2], color[3], 1)
-        row.icon:SetTexture(ui.GetIcon and ui.GetIcon(drop.link) or 134400) -- 134400: question mark
+        ui.SetItemIcon(row, drop.link, color)
         row.item:SetText(drop.name)
         row.item:SetTextColor(color[1], color[2], color[3])
 
